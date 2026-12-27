@@ -36,7 +36,9 @@ void mic_function() {
  */
 
 #include "core/display.h"
+#if defined(HAS_MICROPHONE)
 #include <fft.h>
+#endif
 #include <functional>
 #include <globals.h>
 

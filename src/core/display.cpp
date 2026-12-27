@@ -2258,7 +2258,7 @@ bool showJpeg(const uint8_t *data_array, size_t data_size, int x, int y, bool ce
     return true;
 }
 
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
 // ####################################################################################################
 //  Draw a GIF on the TFT
 //  derived from
@@ -2687,7 +2687,7 @@ bool drawImg(
     else if (ext.endsWith("bmp")) return drawBmp(fs, filename, x, y, center);
     else if (ext.endsWith("png")) return drawPNG(fs, filename, x, y, center);
 
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
 
     else if (ext.endsWith("gif"))
         return showGif(&fs, filename.c_str(), x, y, center, playDurationMs, resetButtonStatus);
@@ -2697,7 +2697,7 @@ bool drawImg(
     return false;
 }
 
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
 /// Draw PNG files
 
 #include <PNGdec.h>

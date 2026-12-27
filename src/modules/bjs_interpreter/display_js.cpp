@@ -594,7 +594,7 @@ JSValue native_drawJpg(JSContext *ctx, JSValue *this_val, int argc, JSValue *arg
 }
 
 JSValue native_drawGif(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
     FileParamsJS file = js_get_path_from_params(ctx, argv, true, true);
 
     int x = 0, y = 0, center = 0, playDurationMs = 0;
@@ -612,14 +612,14 @@ JSValue native_drawGif(JSContext *ctx, JSValue *this_val, int argc, JSValue *arg
     return JS_UNDEFINED;
 }
 
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
 typedef struct {
     Gif *gif;
 } GifData;
 #endif
 
 void native_gif_finalizer(JSContext *ctx, void *opaque) {
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
     GifData *d = (GifData *)opaque;
     if (!d) return;
     if (d->gif) {
@@ -632,7 +632,7 @@ void native_gif_finalizer(JSContext *ctx, void *opaque) {
 
 JSValue native_gifPlayFrame(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
     uint8_t result = 0;
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
     int x = 0, y = 0, bSync = 1;
     if (argc > 0 && JS_IsNumber(ctx, argv[0])) JS_ToInt32(ctx, &x, argv[0]);
     if (argc > 1 && JS_IsNumber(ctx, argv[1])) JS_ToInt32(ctx, &y, argv[1]);
@@ -649,7 +649,7 @@ JSValue native_gifPlayFrame(JSContext *ctx, JSValue *this_val, int argc, JSValue
 }
 
 JSValue native_gifDimensions(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
     if (!this_val || !JS_IsObject(ctx, *this_val)) return JS_NewInt32(ctx, 0);
     GifData *opaque = (GifData *)JS_GetOpaque(ctx, *this_val);
     if (!opaque) return JS_ThrowInternalError(ctx, "Invalid GIF object");
@@ -668,7 +668,7 @@ JSValue native_gifDimensions(JSContext *ctx, JSValue *this_val, int argc, JSValu
 
 JSValue native_gifReset(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
     uint8_t result = 0;
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
     if (this_val && JS_IsObject(ctx, *this_val)) {
         GifData *opaque = (GifData *)JS_GetOpaque(ctx, *this_val);
         if (!opaque) return JS_ThrowInternalError(ctx, "Invalid GIF object");
@@ -683,7 +683,7 @@ JSValue native_gifReset(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
 }
 
 JSValue native_gifClose(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
     JSValue obj = JS_UNDEFINED;
     if (argc > 0 && JS_IsObject(ctx, argv[0])) obj = argv[0];
     else if (this_val && JS_IsObject(ctx, *this_val)) obj = *this_val;
@@ -702,7 +702,7 @@ JSValue native_gifClose(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
 }
 
 JSValue native_gifOpen(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_MEDIA_DEC)
     FileParamsJS file = js_get_path_from_params(ctx, argv, true, true);
     Gif *gif = new Gif();
     bool success = gif->openGIF(file.fs, file.path.c_str());

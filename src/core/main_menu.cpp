@@ -10,12 +10,22 @@ MainMenu::MainMenu() {
         &rfMenu,
         &nrf24Menu,
         &irMenu,
+#if !defined(BRUCE_NO_RFID)
         &rfidMenu,
+#endif
+#if !defined(BRUCE_NO_GPS)
         &gpsMenu,
+#endif
 #if !defined(LITE_VERSION)
+#if !defined(BRUCE_NO_ETHERNET)
         &ethernetMenu,
+#endif
+#if !defined(BRUCE_NO_FM)
         &fmMenu,
+#endif
+#if !defined(BRUCE_NO_LORA)
         &loraMenu,
+#endif
 #endif
         &fileMenu,
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
@@ -23,7 +33,9 @@ MainMenu::MainMenu() {
 #endif
         &clockMenu,
 #if !defined(LITE_VERSION)
+#if !defined(BRUCE_NO_CONNECT)
         &connectMenu,
+#endif
         &wireToolsMenu,
 #endif
         &othersMenu,

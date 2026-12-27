@@ -20,14 +20,16 @@
 #include "modules/wifi/scan_hosts.h"
 #if !defined(LITE_VERSION)
 #include "modules/ethernet/ARPoisoner.h"
+#if !defined(BRUCE_NO_ETHERNET)
 #include "modules/ethernet/DHCPStarvation.h"
 #include "modules/ethernet/MACFlooding.h"
 #include <ETH.h>
 #endif
+#endif
 #include <globals.h>
 #include <sstream>
 void run_arp_scanner() {
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_ETHERNET)
     // Prefer the Arduino ETH netif, fall back to legacy key-based lookup
     esp_netif_t *esp_netinterface = ETH.netif();
     if (esp_netinterface == nullptr) { esp_netinterface = esp_netif_get_handle_from_ifkey("ETH_DEF"); }
@@ -289,7 +291,7 @@ void ARPScanner::afterScanOptions(const Host &host) {
                  host, wifiConnected
              ); // At this point we are sure that if user use WiFi is connected for sure
          }},
-#ifndef LITE_VERSION
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_SSH_TELNET)
         {"SSH Connect", lambdaHelper(ssh_setup, host.ip.toString())},
 #endif
         {"Station Deauth",
@@ -318,8 +320,10 @@ void ARPScanner::afterScanOptions(const Host &host) {
          }},
 #if !defined(LITE_VERSION)
         {"ARP Poisoning", [this]() { ARPoisoner{gateway}; }},
+#if !defined(BRUCE_NO_ETHERNET)
         {"DHCP Starvation", [=]() { DHCPStarvation(); }},
         {"MAC Flooding", [=]() { MACFlooding(); }},
+#endif
 #endif
     };
     // if(sdcardMounted && bruceConfig.devMode) options.push_back({"ARP MITM (WIP)",  [&](){ opt=5;  }});

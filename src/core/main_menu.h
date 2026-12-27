@@ -6,16 +6,28 @@
 #include "menu_items/BleMenu.h"
 #include "menu_items/ClockMenu.h"
 #include "menu_items/ConfigMenu.h"
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_CONNECT)
 #include "menu_items/ConnectMenu.h"
+#endif
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_ETHERNET)
 #include "menu_items/EthernetMenu.h"
+#endif
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_FM)
 #include "menu_items/FMMenu.h"
+#endif
 #include "menu_items/FileMenu.h"
+#if !defined(BRUCE_NO_GPS)
 #include "menu_items/GpsMenu.h"
+#endif
 #include "menu_items/IRMenu.h"
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_LORA)
 #include "menu_items/LoRaMenu.h"
+#endif
 #include "menu_items/NRF24.h"
 #include "menu_items/OthersMenu.h"
+#if !defined(BRUCE_NO_RFID)
 #include "menu_items/RFIDMenu.h"
+#endif
 #include "menu_items/RFMenu.h"
 #include "menu_items/ScriptsMenu.h"
 #include "menu_items/WifiMenu.h"
@@ -26,18 +38,30 @@ public:
     ClockMenu clockMenu;
     ConfigMenu configMenu;
     FileMenu fileMenu;
+#if !defined(BRUCE_NO_GPS)
     GpsMenu gpsMenu;
+#endif
     IRMenu irMenu;
     NRF24Menu nrf24Menu;
     OthersMenu othersMenu;
+#if !defined(BRUCE_NO_RFID)
     RFIDMenu rfidMenu;
+#endif
     RFMenu rfMenu;
     WifiMenu wifiMenu;
 #if !defined(LITE_VERSION)
+#if !defined(BRUCE_NO_CONNECT)
     ConnectMenu connectMenu;
+#endif
+#if !defined(BRUCE_NO_ETHERNET)
     EthernetMenu ethernetMenu;
+#endif
+#if !defined(BRUCE_NO_FM)
     FMMenu fmMenu;
+#endif
+#if !defined(BRUCE_NO_LORA)
     LoRaMenu loraMenu;
+#endif
     ScriptsMenu scriptsMenu;
     WireToolsMenu wireToolsMenu;
 #endif

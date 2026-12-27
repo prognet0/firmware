@@ -13,12 +13,18 @@
 #include "core/wifi/webInterface.h"
 #include "core/wifi/wifi_common.h"
 #include "modules/bjs_interpreter/interpreter.h"
+#if !defined(BRUCE_NO_GPS)
 #include "modules/gps/gps_tracker.h"
 #include "modules/gps/wardriving.h"
+#endif
+#if !defined(BRUCE_NO_BRUCEGOTCHI)
 #include "modules/pwnagotchi/pwnagotchi.h"
+#endif
 #include "modules/rf/rf_send.h"
+#if !defined(BRUCE_NO_RFID)
 #include "modules/rfid/PN532KillerTools.h"
 #include "modules/rfid/pn532ble.h"
+#endif
 #include "modules/wifi/sniffer.h"
 #ifdef SOC_USB_OTG_SUPPORTED
 #include "core/massStorage.h"
@@ -26,21 +32,29 @@
 
 StartupApp::StartupApp() {
 #ifndef LITE_VERSION
+#if !defined(BRUCE_NO_BRUCEGOTCHI)
     _startupApps["Brucegotchi"] = []() { brucegotchi_start(); };
+#endif
     _startupApps["Sniffer"] = []() { sniffer_setup(); };
+#if !defined(BRUCE_NO_GPS)
     _startupApps["GPS Tracker"] = []() { GPSTracker(); };
+#endif
+#if !defined(BRUCE_NO_RFID)
     _startupApps["PN532 BLE"] = []() { Pn532ble(); };
     _startupApps["PN532 UART"] = []() { PN532KillerTools(); };
+#endif
 #endif
     _startupApps["Clock"] = []() { runClockLoop(); };
     _startupApps["Custom SubGHz"] = []() { sendCustomRF(); };
 #if defined(SOC_USB_OTG_SUPPORTED)
     _startupApps["Mass Storage"] = []() { MassStorage(); };
 #endif
+#if !defined(BRUCE_NO_GPS)
     _startupApps["Wardriving"] = []() { Wardriving(true, true); };
     _startupApps["WardrivingNoRadio"] = []() { Wardriving(); };
     _startupApps["WardrivingBTEOnly"] = []() { Wardriving(false, true); };
     _startupApps["WardrivingWifiOnly"] = []() { Wardriving(true, false); };
+#endif
     _startupApps["WebUI"] = []() { startWebUi(!wifiConnecttoKnownNet()); };
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
     _startupApps["JS Interpreter"] = []() {

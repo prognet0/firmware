@@ -6,6 +6,12 @@
 #endif
 
 #if defined(HAS_SPEAKER)
+#include <driver/i2s_std.h>
+void _setup_codec_speaker(bool enable) __attribute__((weak));
+void _setup_codec_speaker(bool enable) {}
+#endif
+
+#if defined(HAS_SPEAKER) && !defined(BRUCE_NO_AUDIO_PLAYER)
 #include "AudioFileSourceFunction.h"
 #include "AudioGeneratorAAC.h"
 #include "AudioGeneratorFLAC.h"
@@ -14,9 +20,6 @@
 #include "AudioOutputI2SNoDAC.h"
 #include <ESP8266Audio.h>
 #include <ESP8266SAM.h>
-
-void _setup_codec_speaker(bool enable) __attribute__((weak));
-void _setup_codec_speaker(bool enable) {}
 
 // Volume control constants
 static const float AUDIO_VOLUME_SCALE = 0.1f;
@@ -753,6 +756,22 @@ void playTone(unsigned int frequency, unsigned long duration, short waveType, Pl
     _setup_codec_speaker(false);
 }
 
+#elif defined(HAS_SPEAKER) && defined(BRUCE_NO_AUDIO_PLAYER)
+bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) { return false; }
+bool playMusic(String song, PlaybackMode mode) { return false; }
+bool tts(String text, PlaybackMode mode) { return false; }
+bool isAudioFile(const String &filePath) { return false; }
+bool stopAudioPlayback() { return false; }
+bool pauseAudioPlayback() { return false; }
+bool isAudioPlaying() { return false; }
+AudioPlaybackInfo getAudioPlaybackInfo() {
+    return {PLAYBACK_IDLE, "", 0, 0, bruceConfig.soundVolume, false};
+}
+void setAudioPlaybackVolume(uint8_t volume) { bruceConfig.setSoundVolume(volume); }
+void playTone(unsigned int frequency, unsigned long duration, short waveType, PlaybackMode mode) {
+    (void)waveType;
+    _tone(frequency, duration, mode);
+}
 #endif
 
 #if defined(HAS_SPEAKER) && defined(ARDUINO_M5STACK_CARDPUTER)

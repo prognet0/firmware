@@ -1,4 +1,4 @@
-#ifndef LITE_VERSION
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_SSH_TELNET)
 // SSH borrowed from https://github.com/m5stack/M5Cardputer :)
 
 #include "clients.h"

@@ -1,4 +1,7 @@
 #include "rfid_commands.h"
+#if defined(BRUCE_NO_RFID)
+void createRfidCommands(SimpleCLI *cli) { (void)cli; }
+#else
 #if !defined(LITE_VERSION)
 #include "modules/rfid/ST25R3916.h"
 #endif
@@ -399,3 +402,4 @@ void createRfidCommands(SimpleCLI *cli) {
     autotestCmd.addPosArg("mode", "read-write");
     autotestCmd.addPosArg("timeout", "5000");
 }
+#endif

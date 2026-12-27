@@ -1,5 +1,5 @@
 bool isConnectedWireguard = false;
-#ifndef LITE_VERSION
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_WIREGUARD)
 #include "wg.h"
 #include "core/display.h"
 #include "core/mykeyboard.h"

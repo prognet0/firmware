@@ -7,7 +7,9 @@
 #include "modules/bjs_interpreter/interpreter.h"
 #endif
 #include "modules/ble_api/ble_api.hpp"
+#if !defined(BRUCE_NO_QRCODES)
 #include "modules/others/qrcode_menu.h"
+#endif
 #include "modules/rf/rf_utils.h" // for initRfModule
 #include "mykeyboard.h"
 #include "powerSave.h"
@@ -762,8 +764,10 @@ void setRFModuleMenu() {
         }
         // else display an error
         displayError("CC1101 not found", true);
+#if !defined(BRUCE_NO_QRCODES)
         if (presetIdx >= 0 && bruceConfigPins.CC1101_presets[presetIdx].wiringQrUrl)
             qrcode_display(bruceConfigPins.CC1101_presets[presetIdx].wiringQrUrl);
+#endif
         while (!check(AnyKeyPress)) vTaskDelay(50 / portTICK_PERIOD_MS);
     }
     // fallback to "M5 RF433T/R" on errors

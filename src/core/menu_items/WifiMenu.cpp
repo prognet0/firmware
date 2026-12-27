@@ -15,13 +15,17 @@
 #include "modules/wifi/sdr.h"
 #include "modules/wifi/karma_attack.h"
 #include "modules/wifi/netcut.h"
+#if !defined(BRUCE_NO_RESPONDER)
 #include "modules/wifi/responder.h"
+#endif
 #include "modules/wifi/scan_hosts.h"
 #include "modules/wifi/sniffer.h"
 #include "modules/wifi/wifi_atks.h"
 
 #ifndef LITE_VERSION
+#if !defined(BRUCE_NO_BRUCEGOTCHI)
 #include "modules/pwnagotchi/pwnagotchi.h"
+#endif
 #include "modules/wifi/channel_analyzer.h"
 #if defined(CONFIG_IDF_TARGET_ESP32C5)
 #include "modules/wifi/dual_band_analyzer.h"
@@ -76,8 +80,10 @@ void WifiMenu::optionsMenu() {
     options.push_back({"Listen TCP", listenTcpPort});
     options.push_back({"Client TCP", clientTCP});
     options.push_back({"SOCKS4 Proxy", []() { socks4Proxy(1080); }});
+#if !defined(BRUCE_NO_SSH_TELNET)
     options.push_back({"TelNET", telnet_setup});
     options.push_back({"SSH", lambdaHelper(ssh_setup, String(""))});
+#endif
     options.push_back({"Sniffer", sniffer_setup});
     options.push_back({"Channel Analyzer", channel_analyzer_setup});
 #if defined(CONFIG_IDF_TARGET_ESP32C5)
@@ -101,9 +107,15 @@ void WifiMenu::optionsMenu() {
                                ARPScanner{esp_netinterface};
                            }
                        }});
+#if !defined(BRUCE_NO_WIREGUARD)
     options.push_back({"Wireguard", wg_setup});
+#endif
+#if !defined(BRUCE_NO_RESPONDER)
     options.push_back({"Responder", responder});
+#endif
+#if !defined(BRUCE_NO_BRUCEGOTCHI)
     options.push_back({"Brucegotchi", brucegotchi_start});
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
     options.push_back({"WiFite", wifite_menu});
 #endif

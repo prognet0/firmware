@@ -1,15 +1,19 @@
 #include "core/powerSave.h"
 #include "core/utils.h"
 #include "hal/bright/bright.h"
+#if !defined(BRUCE_NO_CARDPUTER_ADV)
 #include <Adafruit_TCA8418.h>
+#endif
 #include <Keyboard.h>
 #include <Wire.h>
 #include <interface.h>
 
+#if !defined(BRUCE_NO_CARDPUTER_ADV)
 #define CAP_CC1101_GDO0_PIN 15
 #define TCA8418_I2C_ADDR 0x34
 #define TCA8418_SCL_PIN 9
 #define TCA8418_SDA_PIN 8
+#endif
 
 static const HalBrightCurve brightCurve = {
     .pwm_min = 75,
@@ -19,6 +23,7 @@ static const HalBrightCurve brightCurve = {
 
 // Cardputer and 1.1 keyboard
 Keyboard_Class Keyboard;
+#if !defined(BRUCE_NO_CARDPUTER_ADV)
 // TCA8418 keyboard controller for ADV variant
 Adafruit_TCA8418 tca;
 bool UseTCA8418 = false; // Set to true to use TCA8418 (Cardputer ADV)
@@ -87,6 +92,7 @@ inline void mapRawKeyToPhysical(uint8_t keyvalue, uint8_t &row, uint8_t &col) {
         col = 0xFF;
     }
 }
+#endif // !BRUCE_NO_CARDPUTER_ADV
 
 /***************************************************************************************
 ** Function name: _setup_gpio()
@@ -150,15 +156,21 @@ void _setup_gpio() {
     // Set GPIO5 HIGH for SD card compatibility (thx for the tip @bmorcelli & 7h30th3r0n3)
     digitalWrite(5, HIGH);
 }
+#if !defined(BRUCE_NO_CARDPUTER_ADV)
 volatile bool kb_interrupt = false;
 void IRAM_ATTR gpio_isr_handler(void *arg) {
     kb_interrupt = true;
     // static long i = 0;
     // Serial.printf("interrupt %ld\n", i++);
 }
+#endif
 void _post_setup_gpio() {
     hal_bright_attach(TFT_BL);
     hal_bright_set(TFT_BL, 100, brightCurve);
+#if defined(BRUCE_NO_CARDPUTER_ADV)
+    Keyboard.begin();
+    return;
+#else
     // Initialize TCA8418 I2C keyboard controller
     Serial.println("DEBUG: Cardputer ADV - Initializing TCA8418 keyboard");
 
@@ -237,6 +249,7 @@ void _post_setup_gpio() {
     pinMode(11, INPUT);
     attachInterruptArg(digitalPinToInterrupt(11), gpio_isr_handler, nullptr, CHANGE);
     tca.enableInterrupts();
+#endif // !BRUCE_NO_CARDPUTER_ADV
 }
 
 /*********************************************************************
@@ -252,6 +265,7 @@ void _setBrightness(uint8_t brightval) { hal_bright_set(TFT_BL, brightval, brigh
 **********************************************************************/
 void InputHandler(void) {
     static unsigned long tm = 0;
+#if !defined(BRUCE_NO_CARDPUTER_ADV)
     static unsigned long nextRepeatTime = 0;
     static unsigned long prevRepeatTime = 0;
     static unsigned long upRepeatTime = 0;
@@ -267,12 +281,17 @@ void InputHandler(void) {
     static bool gui = false;
     static bool alt = false;
     static bool ctrl = false;
+#endif
 
     bool arrow_up = false;
     bool arrow_dw = false;
     bool arrow_ry = false;
     bool arrow_le = false;
+#if defined(BRUCE_NO_CARDPUTER_ADV)
+    if (millis() - tm < 200 && !LongPress) return;
+#else
     if (!UseTCA8418 && millis() - tm < 200 && !LongPress) return;
+#endif
 
     if (digitalRead(0) == LOW) { // GPIO0 button, shoulder button
         tm = millis();
@@ -282,6 +301,7 @@ void InputHandler(void) {
         AnyKeyPress = true;
     }
 
+#if !defined(BRUCE_NO_CARDPUTER_ADV)
     if (UseTCA8418) {
         bool keyEventHandled = false;
         bool nextPulse = false;
@@ -478,7 +498,9 @@ void InputHandler(void) {
         if (!SelPress) SelPress = sel;
         EscPress = esc;
         tm = now;
-    } else {
+    } else
+#endif // !BRUCE_NO_CARDPUTER_ADV
+    {
         Keyboard.update();
         if (Keyboard.isPressed()) {
             tm = millis();
@@ -561,6 +583,10 @@ void checkReboot() {}
 ** Handles audio CODEC to enable/disable speaker
 **********************************************************************/
 void _setup_codec_speaker(bool enable) {
+#if defined(BRUCE_NO_CARDPUTER_ADV)
+    (void)enable;
+    return;
+#else
     if (!UseTCA8418) return;
 
     static constexpr const uint8_t enabled_bulk_data[] = {
@@ -577,6 +603,7 @@ void _setup_codec_speaker(bool enable) {
     static constexpr const uint8_t disabled_bulk_data[] = {0};
 
     i2c_bulk_write(&Wire1, ES8311_ADDR, enable ? enabled_bulk_data : disabled_bulk_data);
+#endif
 }
 
 /*********************************************************************
@@ -585,6 +612,10 @@ void _setup_codec_speaker(bool enable) {
 ** Handles audio CODEC to enable/disable microphone
 **********************************************************************/
 void _setup_codec_mic(bool enable) {
+#if defined(BRUCE_NO_CARDPUTER_ADV)
+    (void)enable;
+    return;
+#else
     if (!UseTCA8418) return;
 
     static constexpr const uint8_t enabled_bulk_data[] = {
@@ -612,4 +643,5 @@ void _setup_codec_mic(bool enable) {
     };
 
     i2c_bulk_write(&Wire1, ES8311_ADDR, enable ? enabled_bulk_data : disabled_bulk_data);
+#endif
 }

@@ -6,5 +6,6 @@ Import("env")
 # Prebuilt ESP-IDF archives (libfreertos.a etc.) are regular objects and
 # participate in LTO linking transparently.
 flags = env.get("LINKFLAGS", [])
-if "-fno-lto" in flags:
+build_flags = " ".join(str(x) for x in env.get("BUILD_FLAGS", []))
+if "BRUCE_NO_LTO" not in build_flags and "-fno-lto" in flags:
     env.Replace(LINKFLAGS=[f for f in flags if f != "-fno-lto"])

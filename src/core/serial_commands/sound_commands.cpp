@@ -29,6 +29,7 @@ uint32_t toneCallback(cmd *c) {
     return true;
 }
 
+#if defined(HAS_SPEAKER) && !defined(BRUCE_NO_AUDIO_PLAYER)
 uint32_t playCallback(cmd *c) {
     // RTTTL player
     // music_player
@@ -83,13 +84,14 @@ uint32_t ttsCallback(cmd *c) {
     bruceConfig.soundEnabled = soundEnabled;
     return r;
 }
+#endif
 
 void createSoundCommands(SimpleCLI *cli) {
     Command toneCmd = cli->addCommand("tone,beep", toneCallback);
     toneCmd.addPosArg("frequency", "500UL");
     toneCmd.addPosArg("duration", "500UL");
 
-#ifdef HAS_SPEAKER
+#if defined(HAS_SPEAKER) && !defined(BRUCE_NO_AUDIO_PLAYER)
     Command playCmd = cli->addCommand("play,music_player", playCallback);
     playCmd.addPosArg("song");
 

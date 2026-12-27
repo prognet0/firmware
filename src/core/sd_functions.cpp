@@ -3,15 +3,19 @@
 #include "display.h" // using displayRedStripe as error msg
 #include "modules/badusb_ble/ducky_typer.h"
 #include "modules/bjs_interpreter/interpreter.h"
+#if !defined(BRUCE_NO_GPS)
 #include "modules/gps/wdgwars.h"
 #include "modules/gps/wigle.h"
+#endif
 #include "modules/ir/TV-B-Gone.h"
 #include "modules/ir/custom_ir.h"
 #include "modules/others/audio.h"
-#if defined(HAS_SPEAKER)
+#if defined(HAS_SPEAKER) && !defined(BRUCE_NO_AUDIO_PLAYER)
 #include "modules/others/audio_player.h"
 #endif
+#if !defined(BRUCE_NO_QRCODES)
 #include "modules/others/qrcode_menu.h"
+#endif
 #include "modules/rf/rf_send.h"
 #include "mykeyboard.h" // using keyboard when calling rename
 #include "passwords.h"
@@ -766,6 +770,7 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
 
                                                      if (readSubFile(&fs, filepath, data)) txSubFile(data);
                                                  }});
+#if !defined(BRUCE_NO_GPS)
             if (filepath.endsWith(".csv")) {
                 options.insert(options.begin(), {"Wigle Upload", [&]() {
                                                      delay(200);
@@ -788,6 +793,7 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
                                                      wdg.upload_all(&fs, Folder);
                                                  }});
             }
+#endif
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
             if (filepath.endsWith(".bjs") || filepath.endsWith(".js")) {
                 options.insert(options.begin(), {"JS Script Run", [&]() {
@@ -838,7 +844,7 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
                                                      // TODO: show in the text viewer
                                                  }});
             }
-#if defined(HAS_SPEAKER)
+#if defined(HAS_SPEAKER) && !defined(BRUCE_NO_AUDIO_PLAYER)
             if (isAudioFile(filepath))
                 options.insert(options.begin(), {"Play Audio", [&]() {
                                                      delay(200);
@@ -851,10 +857,12 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
             size_t filesize = getFileSize(fs, filepath);
             // Serial.println(filesize);
             if (filesize < SAFE_STACK_BUFFER_SIZE && filesize > 0) {
+#if !defined(BRUCE_NO_QRCODES)
                 options.push_back({"QR code", [&]() {
                                        delay(200);
                                        qrcode_display(readSmallFile(fs, filepath));
                                    }});
+#endif
                 options.push_back({"CRC32", [&]() {
                                        delay(200);
                                        displaySuccess(crc32File(fs, filepath), true);

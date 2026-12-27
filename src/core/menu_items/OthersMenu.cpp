@@ -5,17 +5,29 @@
 #include "modules/badusb_ble/ducky_typer.h"
 #include "modules/bjs_interpreter/interpreter.h"
 #include "modules/others/clicker.h"
+#if !defined(BRUCE_NO_IBUTTON)
 #include "modules/others/ibutton.h"
+#endif
 #include "modules/others/mic.h"
+#if !defined(BRUCE_NO_QRCODES)
 #include "modules/others/qrcode_menu.h"
+#endif
+#if !defined(BRUCE_NO_MEGALODON)
 #include "modules/others/tururururu.h"
+#endif
+#if !defined(BRUCE_NO_U2F)
 #include "modules/others/u2f.h"
+#endif
 // Removed: #include "modules/others/timer.h"
 
 void OthersMenu::optionsMenu() {
     options = {
+#if !defined(BRUCE_NO_QRCODES)
         {"QRCodes",      qrcode_menu                  },
+#endif
+#if !defined(BRUCE_NO_MEGALODON)
         {"Megalodon",    shark_setup                  },
+#endif
 
 #if defined(HAS_MICROPHONE)
         {"Microphone",   [this]() { micMenu(); }      }, //@deveclipse
@@ -26,7 +38,7 @@ void OthersMenu::optionsMenu() {
         {"BadUSB & HID", [this]() { badUsbHidMenu(); }},
 #endif
 
-#ifndef LITE_VERSION
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_IBUTTON)
         {"iButton",      setup_ibutton                },
 #endif
 
@@ -46,7 +58,9 @@ void OthersMenu::badUsbHidMenu() {
 
 #ifdef USB_as_HID
         {"USB Clicker",  clicker_setup                            },
+#if !defined(BRUCE_NO_U2F)
         {"USB U2F",      u2f_setup                                },
+#endif
 #endif
 
         {"Back",         [this]() { optionsMenu(); }              },
