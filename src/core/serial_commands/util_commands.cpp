@@ -202,9 +202,13 @@ uint32_t helpCallback(cmd *c) {
     );
 
     serialDevice->println("\nAudio Commands:");
+#if !defined(BRUCE_NO_AUDIO_PLAYER)
     serialDevice->println("  music_player <audio file path>  - Play an audio file.");
+#endif
     serialDevice->println("  tone <frequency> <duration>  - Play a single squarewave audio tone.");
+#if !defined(BRUCE_NO_AUDIO_PLAYER)
     serialDevice->println("  say <text>   - Text-To-Speech (speaker required).");
+#endif
 
     serialDevice->println("\nUI Commands:");
     serialDevice->println("  screen color rgb <r> <g> <b>  - Change the UI main color.");

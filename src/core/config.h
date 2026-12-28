@@ -106,7 +106,10 @@ public:
     int devMode = 0;
 
     int colorInverted = DEFAULT_COLOR_INVERTED;
-    int mainMenuStyle = MAIN_MENU_CAROUSEL;
+#ifndef DEFAULT_MAIN_MENU_STYLE
+#define DEFAULT_MAIN_MENU_STYLE MAIN_MENU_CAROUSEL
+#endif
+    int mainMenuStyle = DEFAULT_MAIN_MENU_STYLE;
     int badUSBBLEKeyboardLayout = 0;
     uint16_t badUSBBLEKeyDelay = 10;
     bool badUSBBLEShowOutput = true;

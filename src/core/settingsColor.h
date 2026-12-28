@@ -58,6 +58,8 @@ struct ColorEntry {
 
 static constexpr ColorEntry UI_COLORS[] = {
     {"Default",       UI_COLOR_DEFAULT_PRI,       UI_COLOR_DEFAULT_SEC,       UI_COLOR_DEFAULT_BG      },
+    {"Cyber Cyan",    0x073F,                     0x03B6,                     0x0000                   },
+    {"Bruce Purple",  0xA80F,                     0x880F,                     0x0000                   },
     {"White",         UI_COLOR_WHITE_PRI,         UI_COLOR_WHITE_SEC,         UI_COLOR_WHITE_BG        },
     {"Dark Gray",     UI_COLOR_DARK_GRAY_PRI,     UI_COLOR_DARK_GRAY_SEC,     UI_COLOR_DARK_GRAY_BG    },
     {"Red",           UI_COLOR_RED_PRI,           UI_COLOR_RED_SEC,           UI_COLOR_RED_BG          },

@@ -155,6 +155,16 @@ void _setup_gpio() {
     pinMode(5, OUTPUT);
     // Set GPIO5 HIGH for SD card compatibility (thx for the tip @bmorcelli & 7h30th3r0n3)
     digitalWrite(5, HIGH);
+    // Keep shared-SPI module CS (CC1101/nRF24 GPIO1) and SD CS (GPIO12) deselected
+    // before SD card mount so external RF modules don't contend on MISO.
+    if (bruceConfigPins.CC1101_bus.cs >= 0) {
+        pinMode(bruceConfigPins.CC1101_bus.cs, OUTPUT);
+        digitalWrite(bruceConfigPins.CC1101_bus.cs, HIGH);
+    }
+    if (bruceConfigPins.SDCARD_bus.cs >= 0) {
+        pinMode(bruceConfigPins.SDCARD_bus.cs, OUTPUT);
+        digitalWrite(bruceConfigPins.SDCARD_bus.cs, HIGH);
+    }
 }
 #if !defined(BRUCE_NO_CARDPUTER_ADV)
 volatile bool kb_interrupt = false;

@@ -292,6 +292,36 @@ void boot_screen() {
  **  Draw boot screen
  *********************************************************************/
 void boot_screen_anim() {
+#if defined(BRUCE_FAST_BOOT_UI)
+    tft.fillScreen(bruceConfig.bgColor);
+    tft.drawRoundRect(4, 4, tftWidth - 8, tftHeight - 8, 6, bruceConfig.priColor);
+    tft.drawRoundRect(6, 6, tftWidth - 12, tftHeight - 12, 4, bruceConfig.secColor);
+
+    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+    tft.setTextSize(FG);
+    tft.drawCentreString("BRUCE", tftWidth / 2, tftHeight / 2 - 26, 1);
+
+    tft.setTextColor(bruceConfig.secColor, bruceConfig.bgColor);
+    tft.setTextSize(FP);
+    tft.drawCentreString(String("Cardputer S3-Lite  ") + BRUCE_VERSION, tftWidth / 2, tftHeight / 2 + 4, 1);
+
+    const int barW = tftWidth - 48;
+    const int barH = 6;
+    const int barX = (tftWidth - barW) / 2;
+    const int barY = tftHeight - 24;
+    tft.drawRoundRect(barX, barY, barW, barH, 2, bruceConfig.secColor);
+
+    uint32_t startMs = millis();
+    const uint32_t durationMs = 650;
+    while (millis() - startMs < durationMs) {
+        int fillW = (int)((uint32_t)(barW - 4) * (millis() - startMs) / durationMs);
+        if (fillW > 0) tft.fillRoundRect(barX + 2, barY + 2, fillW, barH - 4, 1, bruceConfig.priColor);
+        if (check(AnyKeyPress)) break;
+        vTaskDelay(20 / portTICK_PERIOD_MS);
+    }
+    tft.fillScreen(bruceConfig.bgColor);
+    return;
+#endif
     boot_screen();
     int i = millis();
     // checks for boot.jpg in SD and LittleFS for customization

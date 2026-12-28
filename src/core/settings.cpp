@@ -1850,7 +1850,7 @@ void setTheme() {
              bruceConfig.theme.fs = 0;
              uint16_t secColor = DEFAULT_BOOT_SECCOLOR;
              uint16_t bgColor = DEFAULT_BGCOLOR;
-             bruceConfig.setUiColor(DEFAULT_PRICOLOR, &secColor, &bgColor);
+             bruceConfig._setUiColor(DEFAULT_PRICOLOR, &secColor, &bgColor);
 #ifdef HAS_RGB_LED
              bruceConfig.ledBright = 50;
              bruceConfig.ledColor = 0x960064;

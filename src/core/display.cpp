@@ -1765,8 +1765,30 @@ void drawStatusBar(bool showBattery) {
         tft.print(timeStr);
     } else {
         setTftDisplay(BORDER_PAD_X, STATUS_TEXT_Y, bruceConfig.priColor, FP, bruceConfig.bgColor);
+#if defined(BRUCE_STATUSBAR_RAM)
+        tft.print("BRUCE");
+#else
         tft.print("BRUCE " + String(BRUCE_VERSION));
+#endif
     }
+
+#if defined(BRUCE_STATUSBAR_RAM)
+    {
+        const int battH = STATUS_BAR_HEIGHT - (5 + BORDER_OFFSET_FROM_SCREEN_EDGE + FP * 2);
+        const int battW = 2 * battH;
+        const int battX = tftWidth - BORDER_OFFSET_FROM_SCREEN_EDGE - battW - FP;
+        const int textGap = FP + 3;
+        const int textClearW = 4 * LW * FP + 4;
+        const int ramRightX = battX - textGap - textClearW - 4;
+        const int ramClearW = 4 * LW * FP + 2;
+        uint32_t freeKb = ESP.getFreeHeap() / 1024;
+        uint16_t ramColor = freeKb < 40 ? TFT_RED : blendColors(bruceConfig.bgColor, bruceConfig.priColor, 195);
+        tft.fillRect(ramRightX - ramClearW, STATUS_TEXT_Y, ramClearW, LH * FP, bruceConfig.bgColor);
+        tft.setTextSize(FP);
+        tft.setTextColor(ramColor, bruceConfig.bgColor);
+        tft.drawRightString(String(freeKb) + "K", ramRightX, STATUS_TEXT_Y, 1);
+    }
+#endif
 
     int iconCount = 0;
     bool showSD = sdcardMounted;
@@ -1793,7 +1815,11 @@ void drawStatusBar(bool showBattery) {
         const int IH = 16;
         const int GAP = 6;
         int totalW = iconCount * IW + (iconCount - 1) * GAP;
+#if defined(BRUCE_STATUSBAR_RAM)
+        int sx = BORDER_PAD_X + (clock_set ? 64 : 38);
+#else
         int sx = (tftWidth - totalW) / 2;
+#endif
         int iy = BORDER_OFFSET_FROM_SCREEN_EDGE + 2;
         int idx = 0;
 
@@ -1916,8 +1942,8 @@ void drawBatteryStatus(uint8_t bat) {
     bool charging = isCharging();
 
     uint16_t color = bruceConfig.priColor;
-    uint16_t barcolor = bruceConfig.priColor;
-    if (bat < 16) barcolor = color = TFT_RED;
+    uint16_t barcolor = charging ? TFT_GREEN : bruceConfig.priColor;
+    if (!charging && bat < 16) barcolor = color = TFT_RED;
 
     const int battH = STATUS_BAR_HEIGHT - (5 + BORDER_OFFSET_FROM_SCREEN_EDGE + FP * 2);
     const int battW = 2 * battH;
@@ -1934,13 +1960,8 @@ void drawBatteryStatus(uint8_t bat) {
     int textY = STATUS_TEXT_Y; // top-align with the clock/version text drawn at STATUS_TEXT_Y
 
     tft.setTextSize(FP);
-    if (charging) {
-        tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.drawRightString("CHG", battX - textGap, textY, 1);
-    } else {
-        tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.drawRightString((bat == 100 ? "" : " ") + String(bat) + "%", battX - textGap, textY, 1);
-    }
+    tft.setTextColor(charging ? TFT_GREEN : color, bruceConfig.bgColor);
+    tft.drawRightString((bat == 100 ? "" : " ") + String(bat) + "%", battX - textGap, textY, 1);
 
     tft.drawRoundRect(battX, battY, battW, battH, 2, color);
     tft.fillRoundRect(battX + insetX, battY + insetY, barW * bat / 100, barH, 1, barcolor);

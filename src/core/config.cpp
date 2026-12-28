@@ -473,7 +473,10 @@ void BruceConfig::saveFile() {
 
     file.close();
 
-    if (setupSdCard()) copyToFs(LittleFS, SD, filepath, false);
+    // Only mirror config to SD if already mounted; calling setupSdCard() here
+    // stalls for 1-2s on every color/theme/setting change when no SD is present.
+    extern bool sdcardMounted;
+    if (sdcardMounted) copyToFs(LittleFS, SD, filepath, false);
 }
 
 void BruceConfig::factoryReset() {
