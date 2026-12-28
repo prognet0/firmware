@@ -64,7 +64,7 @@ JSValue native_bleAdvertise(JSContext *ctx, JSValue *this_val, int argc, JSValue
 
 JSValue native_bleStopAdvertise(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
     NimBLEDevice::getAdvertising()->stop();
-    BLEDevice::deinit();
+    BLEDevice::deinit(true);
     return JS_UNDEFINED;
 }
 

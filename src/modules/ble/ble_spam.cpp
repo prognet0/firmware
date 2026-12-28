@@ -550,7 +550,7 @@ void ibeacon(const char *DeviceName, const char *BEACON_UUID, int ManufacturerId
     }
 
     // Deinit the BLE stack - self-contained module
-    BLEDevice::deinit();
+    BLEDevice::deinit(true);
     Serial.println("[iBeacon] BLE stack deinitialized");
 }
 
@@ -1606,7 +1606,7 @@ static void bleSpamDeinitAdvertiser() {
     NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_PUBLIC);
 #endif
     // FIX: Always deinit - self-contained module
-    BLEDevice::deinit();
+    BLEDevice::deinit(true);
 }
 
 // CHANGED: replaces the old bleSpamRestartAdvertiserForMac which did a full deinit/init.

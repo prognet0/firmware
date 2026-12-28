@@ -74,7 +74,7 @@ void BLE_API::on_disconnect() { serial_service.onDisconnected(); }
 void BLE_API::end() {
     battery_service.end();
     serial_service.end();
-    BLEDevice::deinit();
+    BLEDevice::deinit(true);
     serialDevice = &USBserial;
 }
 #endif

@@ -7,6 +7,7 @@
 #include "core/wifi/wifi_common.h" //to return MAC addr
 #include "hal/power/gauge.h"
 #include "modules/badusb_ble/ducky_typer.h"
+#include <esp_heap_caps.h>
 #include <globals.h>
 
 uint32_t batteryCallback(cmd *c) {
@@ -100,6 +101,22 @@ uint32_t freeCallback(cmd *c) {
     serialDevice->println(ESP.getHeapSize());
     serialDevice->print("Free heap: ");
     serialDevice->println(ESP.getFreeHeap());
+    serialDevice->print("Min free heap: ");
+    serialDevice->println(ESP.getMinFreeHeap());
+    serialDevice->print("Largest DMA block: ");
+    serialDevice->println((unsigned long)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+
+    const char *taskNames[] = {"loopTask", "InputHandler", "serialcmds", "async_tcp"};
+    for (const char *name : taskNames) {
+        TaskHandle_t h = xTaskGetHandle(name);
+        if (h) {
+            serialDevice->print("Stack HWM ");
+            serialDevice->print(name);
+            serialDevice->print(": ");
+            serialDevice->print((unsigned long)(uxTaskGetStackHighWaterMark(h) * sizeof(StackType_t)));
+            serialDevice->println(" B free");
+        }
+    }
 
     if (psramFound()) {
         serialDevice->print("Total PSRAM: ");

@@ -18,7 +18,10 @@
 // 8 KiB stack overflows on the full protocol path (including RAW fallback).
 // Keep the smaller framework default on Lite builds without stream codecs.
 #if !defined(LITE_VERSION)
-SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+#ifndef BRUCE_LOOP_TASK_STACK_SIZE
+#define BRUCE_LOOP_TASK_STACK_SIZE (16 * 1024)
+#endif
+SET_LOOP_TASK_STACK_SIZE(BRUCE_LOOP_TASK_STACK_SIZE);
 #endif
 
 io_expander ioExpander;
