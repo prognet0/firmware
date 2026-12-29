@@ -1908,6 +1908,7 @@ void enableBLEAPI() {
     }
 }
 
+#if !defined(BRUCE_NO_APPSTORE)
 bool appStoreInstalled() {
     FS *fs;
     if (!getFsStorage(fs)) {
@@ -1915,7 +1916,12 @@ bool appStoreInstalled() {
         return false;
     }
 
-    return fs->exists("/BruceJS/Tools/App Store.bin");
+    if (!fs->exists("/BruceJS/Tools/App Store.bin")) return false;
+    File f = fs->open("/BruceJS/Tools/App Store.bin", FILE_READ);
+    if (!f) return false;
+    size_t sz = f.size();
+    f.close();
+    return sz > 0;
 }
 
 #include <HTTPClient.h>
@@ -1947,7 +1953,15 @@ void installAppStoreJS() {
         }
     }
 
+    drawMainBorderWithTitle("App Store");
+    padprintln("");
+    padprintln("Downloading App Store...");
+    padprintln("Press ESC to cancel");
+
     HTTPClient http;
+    http.setConnectTimeout(5000);
+    http.setTimeout(5000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
     http.begin("http://appstore.bruce.computer/service/appstorebin/");
     int httpCode = http.GET();
     if (httpCode != 200) {
@@ -1958,12 +1972,56 @@ void installAppStoreJS() {
 
     File file = fs->open("/BruceJS/Tools/App Store.bin", FILE_WRITE);
     if (!file) {
+        http.end();
         displayWarning("Failed to save App Store", true);
         return;
     }
-    file.print(http.getString());
+
+    int contentLength = http.getSize();
+    WiFiClient *stream = http.getStreamPtr();
+    uint8_t buf[512];
+    size_t total = 0;
+    bool cancelled = false;
+    bool timedOut = false;
+    unsigned long lastDataMs = millis();
+
+    while (http.connected() && (contentLength < 0 || (int)total < contentLength)) {
+        if (check(EscPress)) {
+            cancelled = true;
+            break;
+        }
+        size_t avail = stream->available();
+        if (avail > 0) {
+            size_t toRead = avail > sizeof(buf) ? sizeof(buf) : avail;
+            int n = stream->readBytes(buf, toRead);
+            if (n > 0) {
+                file.write(buf, n);
+                total += n;
+                lastDataMs = millis();
+            }
+        } else {
+            if (millis() - lastDataMs > 6000) {
+                timedOut = true;
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
+
     http.end();
     file.close();
+
+    if (cancelled || timedOut || total == 0 || (contentLength > 0 && (int)total < contentLength)) {
+        fs->remove("/BruceJS/Tools/App Store.bin");
+        if (cancelled) {
+            displayWarning("Download cancelled", true);
+        } else if (timedOut) {
+            displayWarning("Download timeout (blocked?)", true);
+        } else {
+            displayWarning("Failed to save App Store", true);
+        }
+        return;
+    }
 
     // Check for old App Store.js and delete if found
     if (fs->exists("/BruceJS/Tools/App Store.js")) {
@@ -1973,6 +2031,7 @@ void installAppStoreJS() {
     displaySuccess("App Store installed", true);
     displaySuccess("Goto JS Interpreter -> Tools -> App Store", true);
 }
+#endif
 #endif
 
 #if defined(HAS_RESISTIVE_TOUCH)

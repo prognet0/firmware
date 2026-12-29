@@ -36,7 +36,7 @@ void ConfigMenu::optionsMenu() {
 #endif
         };
 
-#if !defined(LITE_VERSION)
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_APPSTORE)
         if (!appStoreInstalled()) {
             localOptions.push_back({"Install App Store", []() { installAppStoreJS(); }});
         }

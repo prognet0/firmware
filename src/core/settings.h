@@ -126,9 +126,11 @@ void setMacAddressMenu();
 #if !defined(LITE_VERSION)
 void enableBLEAPI();
 
+#if !defined(BRUCE_NO_APPSTORE)
 bool appStoreInstalled();
 
 void installAppStoreJS();
+#endif
 #endif
 
 #endif
