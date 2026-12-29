@@ -52,11 +52,17 @@ void ensureWifiPlatform() {
     }
 }
 
+static bool s_wifiConnectCancelled = false;
+
 bool _wifiConnect(const String &ssid, int encryption, int32_t channel, const uint8_t *bssid) {
     String password = bruceConfig.getWifiPassword(ssid);
     if (password == "" && encryption > 0) { password = keyboard(password, 63, "Network Password:", true); }
     if (password == "\x1B") return false;
     bool connected = _connectToWifiNetwork(ssid, password, channel, bssid);
+    if (s_wifiConnectCancelled) {
+        wifiDisconnect();
+        return false;
+    }
     bool retry = false;
 
     while (!connected) {
@@ -66,9 +72,9 @@ bool _wifiConnect(const String &ssid, int encryption, int32_t channel, const uin
             {"Retry",  [&]() { retry = true; } },
             {"Cancel", [&]() { retry = false; }},
         };
-        loopOptions(options);
+        int choice = loopOptions(options);
 
-        if (!retry) {
+        if (choice == -1 || !retry) {
             wifiDisconnect();
             return false;
         }
@@ -79,6 +85,10 @@ bool _wifiConnect(const String &ssid, int encryption, int32_t channel, const uin
             return false;
         }
         connected = _connectToWifiNetwork(ssid, password, channel, bssid);
+        if (s_wifiConnectCancelled) {
+            wifiDisconnect();
+            return false;
+        }
     }
 
     if (connected) {
@@ -97,6 +107,9 @@ bool _wifiConnect(const String &ssid, int encryption, int32_t channel, const uin
 }
 
 bool _connectToWifiNetwork(const String &ssid, const String &pwd, int32_t channel, const uint8_t *bssid) {
+    s_wifiConnectCancelled = false;
+    (void)channel;
+    (void)bssid;
     if (FORCE_RADIO_TEARDOWN_ON_SWITCH) {
         if (BLEConnected) {
             displayWarning("Board with no PSRAM, closing BLE Stack");
@@ -110,28 +123,42 @@ bool _connectToWifiNetwork(const String &ssid, const String &pwd, int32_t channe
     drawMainBorderWithTitle("WiFi Connect");
     padprintln("");
     padprint("Connecting to: " + ssid + ".");
+    padprintln("");
+    padprintln("Press ESC to cancel");
     WiFi.mode(WIFI_MODE_STA);
+    WiFi.disconnect(false, true);
     RAM_LOG("wifi post-mode");
-    vTaskDelay(10 / portTICK_PERIOD_MS);
-    WiFi.begin(ssid.c_str(), pwd.length() > 0 ? pwd.c_str() : NULL, channel, bssid);
+    vTaskDelay(50 / portTICK_PERIOD_MS);
+    // Avoid pinning channel/BSSID here: mesh / dual-band / WPA2-WPA3 APs often fail
+    // association when a stale scan channel/BSSID is forced on ESP32-S3.
+    WiFi.begin(ssid.c_str(), pwd.length() > 0 ? pwd.c_str() : NULL);
 
-    int i = 1;
+    int ticks = 0; // 50ms per tick, 200 ticks = 10s
     while (!WiFi.isConnected()) {
-        if (tft.getCursorX() >= tftWidth - 12) {
-            padprintln("");
-            padprint("");
+        if (check(EscPress)) {
+            s_wifiConnectCancelled = true;
+            WiFi.disconnect(false, true);
+            return false;
         }
-        tft.print(".");
-        Serial.print(".");
 
-        if (i > 20) {
+        if (ticks % 10 == 0) {
+            if (tft.getCursorX() >= tftWidth - 12) {
+                padprintln("");
+                padprint("");
+            }
+            tft.print(".");
+            Serial.print(".");
+        }
+
+        wl_status_t st = WiFi.status();
+        if (ticks >= 200 || (ticks >= 60 && (st == WL_CONNECT_FAILED || st == WL_NO_SSID_AVAIL))) {
             displayError("Wifi Offline");
             vTaskDelay(500 / portTICK_RATE_MS);
             break;
         }
 
-        vTaskDelay(500 / portTICK_RATE_MS);
-        i++;
+        vTaskDelay(50 / portTICK_RATE_MS);
+        ticks++;
     }
 
     return WiFi.isConnected();
@@ -254,14 +281,19 @@ bool wifiConnectMenu(wifi_mode_t mode) {
                     }
                 }
                 WiFi.scanDelete();
+                bool doRescan = false;
                 options.push_back({"Hidden SSID", [&selHidden]() { selHidden = true; }});
+                options.push_back({"Rescan", [&doRescan]() { doRescan = true; }});
                 addOptionToMainMenu();
 
-                loopOptions(options);
+                int selected = loopOptions(options);
                 options.clear();
 
-                if (returnToMenu) {
+                if (returnToMenu || selected == -1) {
                     refresh_scan = false;
+                    returnToMenu = true;
+                } else if (doRescan) {
+                    refresh_scan = true;
                 } else if (selHidden) {
                     String __ssid = keyboard("", 32, "Your SSID");
                     if (__ssid != "\x1B") _wifiConnect(__ssid.c_str(), 8);
@@ -269,8 +301,6 @@ bool wifiConnectMenu(wifi_mode_t mode) {
                 } else if (selSsid != "") {
                     _wifiConnect(selSsid, selEnc, selCh, selBssid);
                     refresh_scan = false;
-                } else if (check(EscPress)) {
-                    refresh_scan = true;
                 } else {
                     refresh_scan = false;
                 }

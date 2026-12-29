@@ -36,7 +36,9 @@ MainMenu::MainMenu() {
 #if !defined(BRUCE_NO_CONNECT)
         &connectMenu,
 #endif
+#if !defined(BRUCE_NO_WIRE_TOOLS)
         &wireToolsMenu,
+#endif
 #endif
         &othersMenu,
         &configMenu,

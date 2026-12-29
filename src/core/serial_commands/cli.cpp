@@ -15,7 +15,9 @@
 #include "storage_commands.h"
 #include "util_commands.h"
 #include "wifi_commands.h"
+#if !defined(BRUCE_NO_WIRE_TOOLS)
 #include "wire_commands.h"
+#endif
 #include <globals.h>
 
 void cliErrorCallback(cmd_error *e) {
@@ -47,7 +49,7 @@ void SerialCli::setup() {
     createUtilCommands(&_cli);
     createWifiCommands(&_cli);
 
-#ifndef LITE_VERSION
+#if !defined(LITE_VERSION) && !defined(BRUCE_NO_WIRE_TOOLS)
     createWireCommands(&_cli);
 #endif
 

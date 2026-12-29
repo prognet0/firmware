@@ -63,8 +63,11 @@ int hal_gauge_get_percent() {
 #elif defined(ANALOG_BAT_PIN)
     analogSetup();
     if (analogPin < 0 || analogMaxMv <= analogMinMv) return -1;
-    float voltage = analogMv();
-    int percent = (int)(((voltage - analogMinMv) / (float)(analogMaxMv - analogMinMv)) * 100.0f);
+    // Average 16 ADC samples to suppress Wi-Fi/SPI noise and stabilize battery %
+    float voltage = 0.0f;
+    for (int i = 0; i < 16; ++i) voltage += analogMv();
+    voltage /= 16.0f;
+    int percent = (int)(((voltage - analogMinMv) / (float)(analogMaxMv - analogMinMv)) * 100.0f + 0.5f);
     return (percent < 0) ? 0 : (percent > 100) ? 100 : percent;
 #else
     return -1;

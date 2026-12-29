@@ -31,7 +31,9 @@
 #include "menu_items/RFMenu.h"
 #include "menu_items/ScriptsMenu.h"
 #include "menu_items/WifiMenu.h"
+#if !defined(BRUCE_NO_WIRE_TOOLS)
 #include "menu_items/WireToolsMenu.h"
+#endif
 class MainMenu {
 public:
     BleMenu bleMenu;
@@ -63,7 +65,9 @@ public:
     LoRaMenu loraMenu;
 #endif
     ScriptsMenu scriptsMenu;
+#if !defined(BRUCE_NO_WIRE_TOOLS)
     WireToolsMenu wireToolsMenu;
+#endif
 #endif
 
     MainMenu();
