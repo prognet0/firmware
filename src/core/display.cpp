@@ -701,7 +701,7 @@ int loopOptions(
 
     // Tap an item to select it, tap it again to enter it (see the tap handling below).
     bool useTapToSelect = menuType == MENU_TYPE_REGULAR || menuType == MENU_TYPE_SUBMENU ||
-                          (bruceConfig.mainMenuStyle == MAIN_MENU_GRID && menuType == MENU_TYPE_MAIN);
+                          (isMainMenuGridStyle(bruceConfig.mainMenuStyle) && menuType == MENU_TYPE_MAIN);
     if (itemList) {
         useTapToSelect = false;
 #if defined(HAS_TOUCH)

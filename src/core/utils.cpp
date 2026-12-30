@@ -153,22 +153,6 @@ void showDeviceInfo() {
         area.addLine("Free PSRAM: " + formatBytes(ESP.getFreePsram()));
     }
     area.addLine("");
-    area.addLine("[POWER]");
-    {
-        int batPct = getBattery();
-        bool chg = hal_gauge_is_charging();
-#if defined(BAT_PIN)
-        uint32_t sumMv = 0;
-        for (int i = 0; i < 8; i++) sumMv += analogReadMilliVolts(BAT_PIN);
-        uint32_t batMv = (sumMv / 8) * 2;
-        area.addLine(
-            "Battery: " + String(batPct) + "% (" + String(batMv) + " mV)" + (chg ? " [CHG]" : "")
-        );
-#else
-        area.addLine("Battery: " + String(batPct) + "%" + (chg ? " [CHG]" : ""));
-#endif
-    }
-    area.addLine("");
     area.addLine("[NETWORK]");
     area.addLine("MAC addr: " + String(WiFi.macAddress()));
     String localIP = WiFi.localIP().toString();
@@ -230,6 +214,15 @@ void showDeviceInfo() {
 
     area.addLine("[BAT]");
     area.addLine("Charge: " + String(getBattery()) + "%");
+    area.addLine("Charging: " + String(hal_gauge_is_charging() ? "Yes" : "No"));
+#if defined(ANALOG_BAT_PIN)
+    {
+        uint32_t sumMv = 0;
+        for (int i = 0; i < 8; i++) sumMv += analogReadMilliVolts(ANALOG_BAT_PIN);
+        uint32_t batMv = (sumMv / 8) * 2;
+        area.addLine("Voltage: " + String(batMv) + " mV");
+    }
+#endif
     DeviceGaugeInfo gi;
     if (hal_gauge_get_info(gi)) {
 #ifdef BQ27220_I2C_ADDRESS

@@ -352,9 +352,15 @@ void setMainMenuStyleMenu() {
         {"Carousel",
          []() { bruceConfig.setMainMenuStyle(MAIN_MENU_CAROUSEL); },
          bruceConfig.mainMenuStyle == MAIN_MENU_CAROUSEL},
-        {"Grid",
+        {"Grid 3x2",
          []() { bruceConfig.setMainMenuStyle(MAIN_MENU_GRID); },
          bruceConfig.mainMenuStyle == MAIN_MENU_GRID    },
+        {"Grid 4x2",
+         []() { bruceConfig.setMainMenuStyle(MAIN_MENU_GRID_4X2); },
+         bruceConfig.mainMenuStyle == MAIN_MENU_GRID_4X2},
+        {"Grid 5x2",
+         []() { bruceConfig.setMainMenuStyle(MAIN_MENU_GRID_5X2); },
+         bruceConfig.mainMenuStyle == MAIN_MENU_GRID_5X2},
     };
     addOptionToMainMenu();
 

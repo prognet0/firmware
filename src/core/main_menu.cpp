@@ -59,22 +59,54 @@ void MainMenu::begin(void) {
     returnToMenu = false;
     options = {};
 
-    bool gridStyle = bruceConfig.mainMenuStyle == MAIN_MENU_GRID;
+    bool gridStyle = isMainMenuGridStyle(bruceConfig.mainMenuStyle);
 
     // Option::hover is a plain function pointer, so both renderers stay capture-less
-    // and the grid one resolves its own position from the item pointer it receives.
+    // and resolve their own position from the item pointer they receive.
     bool (*renderItem)(void *menuItem, bool shouldRender) = [](void *menuItem, bool shouldRender) {
         if (!shouldRender) return false;
         drawMainBorder(false);
 
         MenuItemInterface *obj = static_cast<MenuItemInterface *>(menuItem);
         float scale = float((float)tftWidth / (float)240);
-        // Odd rotations are landscape on most boards, but not on panels mounted portrait at an
-        // odd rotation (e-paper 800x480 turned to 480x800): there the height rule would blow the
-        // icon past the screen width, so only apply it when the screen really is landscape.
         if ((bruceConfigPins.rotation & 0b01) && tftWidth >= tftHeight)
             scale = float((float)tftHeight / (float)135);
         obj->draw(scale);
+
+        // Enhanced Carousel: dimmed neighbor previews on left/right + bottom dot indicator
+        int n = static_cast<int>(options.size());
+        int idx = mainMenu.gridIndexOf(obj);
+        if (n >= 3 && tftWidth >= 200) {
+            int prevIdx = (idx - 1 + n) % n;
+            int nextIdx = (idx + 1) % n;
+            MenuItemInterface *prevObj = static_cast<MenuItemInterface *>(options[prevIdx].hoverPointer);
+            MenuItemInterface *nextObj = static_cast<MenuItemInterface *>(options[nextIdx].hoverPointer);
+            int sideY = STATUS_BAR_HEIGHT + (tftHeight - STATUS_BAR_HEIGHT - 16) / 2;
+            int sideBox = 24;
+            if (prevObj) prevObj->drawIconInBox(30, sideY, sideBox, bruceConfig.secColor, bruceConfig.bgColor);
+            if (nextObj)
+                nextObj->drawIconInBox(
+                    tftWidth - 30, sideY, sideBox, bruceConfig.secColor, bruceConfig.bgColor
+                );
+            tft.setTextSize(FP);
+            tft.setTextColor(bruceConfig.secColor, bruceConfig.bgColor);
+            tft.drawString("<", 8, sideY - 4);
+            tft.drawString(">", tftWidth - 14, sideY - 4);
+        }
+        if (n > 1) {
+            int dotGap = 6;
+            int activeW = 10;
+            int dotW = 3;
+            int totalW = (n - 1) * (dotW + dotGap) + activeW;
+            int dx = (tftWidth - totalW) / 2;
+            int dy = tftHeight - BORDER_OFFSET_BOTTOM - 6;
+            for (int i = 0; i < n; i++) {
+                int w = (i == idx) ? activeW : dotW;
+                uint16_t c = (i == idx) ? bruceConfig.priColor : bruceConfig.secColor;
+                tft.fillRoundRect(dx, dy, w, 3, 1, c);
+                dx += w + dotGap;
+            }
+        }
 #if defined(HAS_TOUCH)
         TouchFooter();
 #endif
@@ -140,58 +172,46 @@ int MainMenu::gridIndexOf(MenuItemInterface *item) {
 **  falls back to the minimum size, with paging, once even one column can't make cells that big.
 **********************************************************************/
 void MainMenu::buildGridLayout(int itemCount) {
-    // Floor so a cell never gets too small to tap/read — this is what triggers paging, not a
-    // preferred size. Scaled by FP so it still means something on high-res boards.
-    const int MIN_CELL_W = 54 * FP;
-    const int MIN_CELL_H = 40 * FP;
-    // Right-edge column reserved for the scrollbar and the page-up/page-down tap zone (see
-    // MainMenu::handleGridPageTap()) — wide enough to actually tap, not just the 3px bar itself.
-    const int PAGE_TAP_W = 4 * BORDER_OFFSET_FROM_SCREEN_EDGE;
-
+    const int FOOTER_H = 13;
     if (itemCount < 1) itemCount = 1;
 
-    int areaX = BORDER_OFFSET_FROM_SCREEN_EDGE + 2;
-    int areaY = STATUS_BAR_HEIGHT - 2; // first line free under the status bar separator
-    int areaW = tftWidth - 2 * areaX - PAGE_TAP_W;
-    int areaH = tftHeight - areaY - BORDER_OFFSET_BOTTOM - 2;
-
-    // Try every column count down to the MIN_CELL_W floor and keep the one whose resulting cells
-    // are largest in their smaller dimension (min(cellW, cellH)) — that's what a lopsided grid
-    // wastes: a handful of very wide, short rows or very tall, narrow columns both score low here,
-    // while a balanced, roughly-square cell that actually fills the screen scores high.
-    int maxCols = max(1, min(itemCount, areaW / MIN_CELL_W));
-    int bestCols = 1;
-    int bestScore = -1;
-    for (int cols = 1; cols <= maxCols; cols++) {
-        int rows = (itemCount + cols - 1) / cols;
-        int score = min(areaW / cols, areaH / rows);
-        if (score > bestScore) {
-            bestScore = score;
-            bestCols = cols;
-        }
+    int targetCols = 3;
+    int targetVisRows = 2;
+    if (bruceConfig.mainMenuStyle == MAIN_MENU_GRID_5X2) {
+        targetCols = 5;
+        targetVisRows = 2;
+    } else if (bruceConfig.mainMenuStyle == MAIN_MENU_GRID_4X2) {
+        targetCols = 4;
+        targetVisRows = 2;
     }
+    if (targetCols > itemCount) targetCols = itemCount;
 
-    _grid.cols = bestCols;
+    int rows = (itemCount + targetCols - 1) / targetCols;
+    int visRows = min(targetVisRows, rows);
+    bool needScroll = rows > visRows;
+    int pageTapW = needScroll ? (2 * BORDER_OFFSET_FROM_SCREEN_EDGE) : 0;
+
+    int areaX = BORDER_OFFSET_FROM_SCREEN_EDGE + 2;
+    int areaY = STATUS_BAR_HEIGHT - 1;
+    int areaW = tftWidth - 2 * areaX - pageTapW;
+    int areaH = tftHeight - areaY - BORDER_OFFSET_BOTTOM - FOOTER_H - 1;
+
+    _grid.cols = targetCols;
+    _grid.rows = rows;
+    _grid.visibleRows = max(1, visRows);
     _grid.cellW = areaW / _grid.cols;
-    _grid.rows = (itemCount + _grid.cols - 1) / _grid.cols;
+    _grid.cellH = areaH / _grid.visibleRows;
 
-    // Rows still get capped to what fits at MIN_CELL_H — that's the paging trigger when there
-    // are simply too many items for one screen even at the smallest usable size.
-    _grid.visibleRows = max(1, areaH / MIN_CELL_H);
-    if (_grid.visibleRows > _grid.rows) _grid.visibleRows = _grid.rows;
-    _grid.cellH = areaH / _grid.visibleRows; // fills whatever height is actually available
+    _grid.labelSize = (_grid.cellW >= 8 * LW * FM) ? FM : FP;
+    _grid.iconBox = _grid.cellH - LH * _grid.labelSize - 8;
+    if (_grid.iconBox > _grid.cellW - 8) _grid.iconBox = _grid.cellW - 8;
+    if (_grid.iconBox < 14) _grid.iconBox = 14;
 
-    _grid.labelSize = _grid.cellW >= 8 * LW * FM ? FM : FP;
-    // Everything the cell has left once the label and a thin margin are taken out
-    _grid.iconBox = _grid.cellH - LH * _grid.labelSize - 6;
-    if (_grid.iconBox > _grid.cellW - 4) _grid.iconBox = _grid.cellW - 4; // narrow cells cap it
-    if (_grid.iconBox < 12) _grid.iconBox = 12;
-
-    // Center whatever is left over so the grid doesn't hug the border
     _grid.x = areaX + (areaW - _grid.cols * _grid.cellW) / 2;
     _grid.y = areaY + (areaH - _grid.visibleRows * _grid.cellH) / 2;
 
     _gridItemCount = itemCount;
+    _gridStyle = bruceConfig.mainMenuStyle;
     _gridRotation = bruceConfigPins.rotation;
 }
 
@@ -205,8 +225,10 @@ void MainMenu::drawGrid(int index) {
     if (itemCount < 1) return;
     if (index < 0 || index >= itemCount) index = 0;
 
-    if (itemCount != _gridItemCount || _gridRotation != bruceConfigPins.rotation) {
+    if (itemCount != _gridItemCount || _gridStyle != bruceConfig.mainMenuStyle ||
+        _gridRotation != bruceConfigPins.rotation) {
         buildGridLayout(itemCount);
+        mainMenuGridColumns = _grid.cols;
         _gridScroll = 0;
         _gridLastIndex = -1;
         _gridRedrawAll = true;
@@ -222,8 +244,6 @@ void MainMenu::drawGrid(int index) {
     _gridScroll = scroll;
 
     if (redrawAll) {
-        // Cells scrolled out of the visible window won't get a drawGridCell() call below to refresh
-        // their tap rect, so clear everyone's first (mirrors drawOptions()'s same stale-rect concern).
         for (auto &opt : options) {
             opt.w = 0;
             opt.h = 0;
@@ -245,13 +265,33 @@ void MainMenu::drawGrid(int index) {
         drawGridCell(index, true);
     }
 
+    drawGridFooter(index, itemCount);
+
     _gridLastIndex = index;
     _gridRedrawAll = false;
 }
 
+void MainMenu::drawGridFooter(int index, int itemCount) {
+    int fy = tftHeight - BORDER_OFFSET_BOTTOM - 12;
+    int fx = BORDER_OFFSET_FROM_SCREEN_EDGE + 2;
+    int fw = tftWidth - 2 * fx;
+    tft.fillRect(fx, fy, fw, 11, bruceConfig.bgColor);
+    tft.drawFastHLine(fx, fy, fw, bruceConfig.secColor);
+
+    tft.setTextSize(FP);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+    tft.drawString(options[index].label, fx + 2, fy + 2);
+
+    String posStr = "[" + String(index + 1) + "/" + String(itemCount) + "]";
+    int pw = posStr.length() * LW * FP;
+    tft.setTextColor(bruceConfig.secColor, bruceConfig.bgColor);
+    tft.drawString(posStr, fx + fw - pw - 2, fy + 2);
+}
+
 /*********************************************************************
 **  Function: drawGridCell
-**  Paints a single module cell, inverted when it is the selected one
+**  Paints a single module cell with Cyber Outline neon highlight
 **********************************************************************/
 void MainMenu::drawGridCell(int index, bool selected) {
     int row = index / _grid.cols - _gridScroll;
@@ -266,24 +306,26 @@ void MainMenu::drawGridCell(int index, bool selected) {
     options[index].w = _grid.cellW;
     options[index].h = _grid.cellH;
 
-    uint16_t bgColor = selected ? bruceConfig.priColor : bruceConfig.bgColor;
-    uint16_t fgColor = selected ? bruceConfig.bgColor : bruceConfig.priColor;
+    uint16_t bgColor = bruceConfig.bgColor;
+    uint16_t iconColor = selected ? TFT_WHITE : bruceConfig.priColor;
+    uint16_t textColor = selected ? bruceConfig.priColor : bruceConfig.secColor;
 
-    tft.fillRect(x, y, _grid.cellW, _grid.cellH, bruceConfig.bgColor);
+    tft.fillRect(x, y, _grid.cellW, _grid.cellH, bgColor);
     if (selected) {
-        tft.fillRoundRect(x + 1, y + 1, _grid.cellW - 2, _grid.cellH - 2, 4, bgColor);
-        tft.drawRoundRect(x, y, _grid.cellW, _grid.cellH, 4, TFT_WHITE);
+        tft.drawRoundRect(x + 1, y + 1, _grid.cellW - 2, _grid.cellH - 2, 4, bruceConfig.priColor);
+        tft.drawRoundRect(x + 2, y + 2, _grid.cellW - 4, _grid.cellH - 4, 3, TFT_WHITE);
     } else {
         tft.drawRoundRect(x + 1, y + 1, _grid.cellW - 2, _grid.cellH - 2, 4, bruceConfig.secColor);
     }
 
     MenuItemInterface *item = static_cast<MenuItemInterface *>(options[index].hoverPointer);
     if (item)
-        item->drawIconInBox(x + _grid.cellW / 2, y + 3 + _grid.iconBox / 2, _grid.iconBox, fgColor, bgColor);
+        item->drawIconInBox(x + _grid.cellW / 2, y + 4 + _grid.iconBox / 2, _grid.iconBox, iconColor, bgColor);
 
-    int maxChars = (_grid.cellW - 4) / (LW * _grid.labelSize);
+    int maxChars = (_grid.cellW - 6) / (LW * _grid.labelSize);
+    if (maxChars < 1) maxChars = 1;
     tft.setTextSize(_grid.labelSize);
-    tft.setTextColor(fgColor, bgColor);
+    tft.setTextColor(textColor, bgColor);
     tft.drawCentreString(
         options[index].label.substring(0, maxChars),
         x + _grid.cellW / 2,

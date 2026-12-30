@@ -102,6 +102,7 @@ private:
     void buildGridLayout(int itemCount);
     void drawGridCell(int index, bool selected);
     void drawGridScrollBar();
+    void drawGridFooter(int index, int itemCount);
 
     int _currentIndex = 0;
     int _totalItems = 0;
@@ -111,6 +112,7 @@ private:
     int _gridItemCount = 0;
     int _gridScroll = 0;
     int _gridLastIndex = -1;
+    int _gridStyle = -1;
     uint8_t _gridRotation = ROTATION;
     bool _gridRedrawAll = true;
 };
