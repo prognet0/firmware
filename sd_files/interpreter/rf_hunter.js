@@ -1,5 +1,5 @@
-// RF Hunter — SubGHz Brute / Capture-Neighbor / De Bruijn for Cardputer + CC1101
-// Designed for custom Bruce Cyber Cyan fork (240x135, mquickjs ES5, txPulses API)
+// RF Hunter v2 — SubGHz Brute / Smart DIP / TE-Sweep / Capture-Neighbor / De Bruijn
+// For M5Stack Cardputer + CC1101 (Bruce Cyber Cyan fork, mquickjs ES5, 240x135)
 
 var display = require('display');
 var keyboard = require('keyboard');
@@ -8,7 +8,6 @@ var subghz = require('subghz');
 var storage = require('storage');
 var audio = require('audio');
 
-// Theme colors (inherits Cyber Cyan from firmware globals if present)
 var C_BG  = (typeof BRUCE_BGCOLOR  !== 'undefined') ? BRUCE_BGCOLOR  : 0x0000;
 var C_PRI = (typeof BRUCE_PRICOLOR !== 'undefined') ? BRUCE_PRICOLOR : 0x073F;
 var C_SEC = (typeof BRUCE_SECCOLOR !== 'undefined') ? BRUCE_SECCOLOR : 0x03B6;
@@ -16,13 +15,10 @@ var C_WHT = 0xFFFF;
 var C_GRN = 0x07E0;
 var C_YEL = 0xFFE0;
 var C_RED = 0xF800;
-var C_GRY = 0x4208;
 
 var W = display.width();
 var H = display.height();
 
-// Protocol presets (timings in microseconds)
-// enc: 'came' (gap+high), 'princeton' (high+gap), 'custom' (subghz.transmit)
 var PROTOCOLS = [
     { name: "CAME 12b",       subProto: "CAME",        bits: 12, te: 320,  rep: 4, freq: 433.92, enc: "came",      pilot: -11520, debruijn: true  },
     { name: "Nice FLO 12b",   subProto: "Nice FLO",    bits: 12, te: 700,  rep: 4, freq: 433.92, enc: "came",      pilot: -25200, debruijn: true  },
@@ -35,7 +31,6 @@ var PROTOCOLS = [
 
 var FREQUENCIES = [300.00, 310.00, 315.00, 318.00, 390.00, 433.92, 868.35, 915.00];
 
-// Active configuration
 var cfg = {
     protoIdx: 0,
     freq: 433.92,
@@ -44,12 +39,29 @@ var cfg = {
     te: 320,
     repeat: 4,
     delayMs: 30,
+    smartDip: true,
+    teSweep: false,
     sound: true
 };
+
+var cc1101Ok = false;
 
 function beep(freq, dur) {
     if (!cfg.sound) return;
     try { audio.tone(freq, dur, true); } catch (e) {}
+}
+
+function probeCC1101() {
+    cc1101Ok = false;
+    try {
+        if (subghz.txSetup(cfg.freq)) {
+            cc1101Ok = true;
+            subghz.txEnd();
+        }
+    } catch (e) {
+        cc1101Ok = false;
+    }
+    return cc1101Ok;
 }
 
 function padHex(val, bits) {
@@ -60,7 +72,6 @@ function padHex(val, bits) {
 }
 
 function formatSubKey(val) {
-    // Flipper/Bruce 8-byte space-separated hex key: "00 00 00 00 00 00 0A BC"
     var s = (val >>> 0).toString(16).toUpperCase();
     while (s.length < 16) s = "0" + s;
     var out = "";
@@ -81,50 +92,33 @@ function applyPreset(idx) {
     cfg.startVal = (p.bits <= 12) ? 0 : 0x445700;
 }
 
-// Build pulse array for a single code according to protocol
+// Build pulse array for a single code with explicit TE
 function buildPulses(proto, val, te, repeat) {
     var pulses = [];
     var bits = proto.bits;
     var r, i, bit;
     for (r = 0; r < repeat; r++) {
         if (proto.enc === "came") {
-            // Pilot gap + start bit
             pulses.push(proto.pilot);
             pulses.push(te);
             for (i = bits - 1; i >= 0; i--) {
                 bit = (val >>> i) & 1;
-                if (bit) {
-                    pulses.push(-2 * te);
-                    pulses.push(te);
-                } else {
-                    pulses.push(-te);
-                    pulses.push(2 * te);
-                }
+                if (bit) { pulses.push(-2 * te); pulses.push(te); }
+                else     { pulses.push(-te);     pulses.push(2 * te); }
             }
         } else if (proto.enc === "gatetx") {
             pulses.push(te);
             pulses.push(proto.pilot);
             for (i = bits - 1; i >= 0; i--) {
                 bit = (val >>> i) & 1;
-                if (bit) {
-                    pulses.push(2 * te);
-                    pulses.push(-te);
-                } else {
-                    pulses.push(te);
-                    pulses.push(-2 * te);
-                }
+                if (bit) { pulses.push(2 * te); pulses.push(-te); }
+                else     { pulses.push(te);     pulses.push(-2 * te); }
             }
         } else {
-            // Princeton / Linear / Chamberlain (1:3 vs 3:1)
             for (i = bits - 1; i >= 0; i--) {
                 bit = (val >>> i) & 1;
-                if (bit) {
-                    pulses.push(3 * te);
-                    pulses.push(-te);
-                } else {
-                    pulses.push(te);
-                    pulses.push(-3 * te);
-                }
+                if (bit) { pulses.push(3 * te); pulses.push(-te); }
+                else     { pulses.push(te);     pulses.push(-3 * te); }
             }
             pulses.push(te);
             pulses.push(proto.pilot);
@@ -133,17 +127,28 @@ function buildPulses(proto, val, te, repeat) {
     return pulses;
 }
 
-function sendSingleCode(proto, val, txReady) {
+function sendWithTe(proto, val, te, txReady) {
     if (proto.enc === "custom" || !txReady) {
         var hex = padHex(val, proto.bits);
         var freqHz = Math.round(cfg.freq * 1000000);
-        return subghz.transmit(hex, freqHz, cfg.te, cfg.repeat);
+        return subghz.transmit(hex, freqHz, te, cfg.repeat);
     }
-    var pulses = buildPulses(proto, val, cfg.te, cfg.repeat);
-    return subghz.txPulses(pulses);
+    return subghz.txPulses(buildPulses(proto, val, te, cfg.repeat));
 }
 
-function saveSubFile(proto, val) {
+function sendSingleCode(proto, val, txReady, overrideTe) {
+    var baseTe = overrideTe || cfg.te;
+    if (!cfg.teSweep || overrideTe) {
+        return sendWithTe(proto, val, baseTe, txReady);
+    }
+    // TE-Sweep: nominal, -15%, +15%
+    var r1 = sendWithTe(proto, val, baseTe, txReady);
+    var r2 = sendWithTe(proto, val, Math.max(50, Math.round(baseTe * 0.85)), txReady);
+    var r3 = sendWithTe(proto, val, Math.round(baseTe * 1.15), txReady);
+    return r1 && r2 && r3;
+}
+
+function saveSubFile(proto, val, teUsed) {
     try { storage.mkdir("/BruceRF"); } catch (e) {}
     var hex = padHex(val, proto.bits);
     var safeProto = proto.subProto.replace(/ /g, "_");
@@ -157,15 +162,64 @@ function saveSubFile(proto, val) {
         "Protocol: " + proto.subProto + "\n" +
         "Bit: " + proto.bits + "\n" +
         "Key: " + formatSubKey(val) + "\n" +
-        "TE: " + cfg.te + "\n";
+        "TE: " + (teUsed || cfg.te) + "\n";
     var ok = storage.write(path, content, "write");
     if (ok) beep(1400, 60);
     else beep(300, 120);
     return ok ? path : "";
 }
 
+// Smart DIP / Popular-first priority list (compact, within [startVal, startVal+count))
+function buildSmartPriority(startVal, count, bits) {
+    var list = [];
+    var seen = {};
+    var maxVal = (startVal + count - 1) >>> 0;
+    var mask = (bits >= 24) ? 0xFFFFFF : ((1 << bits) - 1);
+
+    function add(v) {
+        v = (v & mask) >>> 0;
+        if (v < startVal || v > maxVal) return;
+        var k = String(v);
+        if (seen[k]) return;
+        seen[k] = 1;
+        list.push(v);
+    }
+
+    // Classic DIP & factory defaults
+    var classics = [
+        0x000, 0xFFF, 0x555, 0xAAA, 0x333, 0xCCC, 0x0F0, 0xF0F, 0x00F, 0xFF0,
+        0x123, 0x321, 0x111, 0x222, 0x444, 0x777, 0x888, 0xEEE, 0x999, 0x666,
+        0x000000, 0xFFFFFF, 0x555555, 0xAAAAAA, 0x123456, 0xABCDEF
+    ];
+    var i, j;
+    for (i = 0; i < classics.length; i++) add(classics[i]);
+
+    // Single-bit and inverted single-bit DIP switches
+    for (i = 0; i < bits; i++) {
+        add(1 << i);
+        add(mask ^ (1 << i));
+    }
+    // Adjacent 2-bit DIP pairs
+    for (i = 0; i < bits - 1; i++) {
+        add((3 << i));
+        add(mask ^ (3 << i));
+    }
+    // Repeating nibbles within range
+    for (i = 1; i < 16; i++) {
+        var rep = 0;
+        for (j = 0; j < Math.ceil(bits / 4); j++) rep = (rep << 4) | i;
+        add(rep);
+    }
+    // Low & high edges of range (first 16 and last 16)
+    var edge = Math.min(16, count);
+    for (i = 0; i < edge; i++) add(startVal + i);
+    for (i = 0; i < edge; i++) add(maxVal - i);
+
+    return { list: list, seen: seen };
+}
+
 // ============================================================================
-// Cyber Cyan HUD Renderer (240x135)
+// Cyber Cyan HUD (240x135, flicker-free)
 // ============================================================================
 function drawHudFrame(title, subtitle) {
     display.fill(C_BG);
@@ -176,54 +230,48 @@ function drawHudFrame(title, subtitle) {
     display.setTextColor(C_PRI);
     display.drawString(subtitle, W - subtitle.length * 6 - 6, 5);
     display.drawRect(0, 0, W, H, C_PRI);
-    // Footer bar
     display.drawFastHLine(2, H - 15, W - 4, C_SEC);
     display.setTextColor(C_PRI);
-    display.drawString("SPC:Pause ,/:Step ENT:Tx S:Save", 6, H - 11);
+    display.drawString("SPC:P ,/:Step ENT:Tx T:TE S:Sav", 5, H - 11);
 }
 
-function updateHud(val, idx, total, proto, paused, statusMsg, etaSec) {
-    // Status badge
-    display.drawFillRect(6, 22, W - 12, 14, C_BG);
+function updateHud(val, idx, total, proto, paused, statusMsg, etaSec, teDisp) {
+    display.drawFillRect(6, 21, W - 12, 14, C_BG);
     display.setTextSize(1);
     if (paused) {
         display.setTextColor(C_YEL);
-        display.drawString("[PAUSED]  ESC:Exit", 8, 24);
+        display.drawString("[PAUSED]  ESC:Exit", 8, 23);
     } else {
         display.setTextColor(C_GRN);
-        display.drawString("[TX RUN]  ESC:Stop", 8, 24);
+        display.drawString("[TX RUN]  ESC:Stop", 8, 23);
     }
     var pct = total > 0 ? Math.floor((idx * 100) / total) : 0;
     var pctStr = pct + "%";
     display.setTextColor(C_WHT);
-    display.drawString(pctStr, W - pctStr.length * 6 - 8, 24);
+    display.drawString(pctStr, W - pctStr.length * 6 - 8, 23);
 
-    // Big HEX code
-    display.drawFillRect(6, 38, W - 12, 30, C_BG);
+    display.drawFillRect(6, 37, W - 12, 30, C_BG);
     display.setTextSize(2);
     display.setTextColor(C_PRI);
-    var hexStr = "0x" + padHex(val, proto.bits);
-    display.drawString(hexStr, 10, 44);
+    display.drawString("0x" + padHex(val, proto.bits), 10, 43);
 
-    // Index & ETA
     display.setTextSize(1);
     display.setTextColor(C_WHT);
-    display.drawFillRect(6, 70, W - 12, 14, C_BG);
-    var info = idx + "/" + total + "  te:" + cfg.te + "  ETA:" + etaSec + "s";
-    display.drawString(info, 8, 72);
+    display.drawFillRect(6, 69, W - 12, 14, C_BG);
+    var swTag = cfg.teSweep ? " SWP" : "";
+    var info = idx + "/" + total + " te:" + (teDisp || cfg.te) + swTag + " " + etaSec + "s";
+    display.drawString(info, 8, 71);
 
-    // Progress bar
-    var bx = 8, by = 88, bw = W - 16, bh = 10;
+    var bx = 8, by = 87, bw = W - 16, bh = 10;
     display.drawRect(bx, by, bw, bh, C_SEC);
     display.drawFillRect(bx + 1, by + 1, bw - 2, bh - 2, C_BG);
     var fillW = total > 0 ? Math.floor(((bw - 2) * idx) / total) : 0;
     if (fillW > 0) display.drawFillRect(bx + 1, by + 1, fillW, bh - 2, paused ? C_YEL : C_PRI);
 
-    // Bottom status message
-    display.drawFillRect(6, 102, W - 12, 14, C_BG);
+    display.drawFillRect(6, 101, W - 12, 14, C_BG);
     if (statusMsg) {
         display.setTextColor(C_GRN);
-        display.drawString(statusMsg, 8, 104);
+        display.drawString(statusMsg, 8, 103);
     }
 }
 
@@ -237,49 +285,77 @@ function readKeyAction() {
     if (k === ",") return "PREV";
     if (k === "/") return "NEXT";
     if (k === "s" || k === "S") return "SAVE";
+    if (k === "t" || k === "T") return "TE";
     if (k === "\n" || k === "\r") return "ENTER";
     return "";
 }
 
 // ============================================================================
-// Mode 1: Interactive Step Brute-Force
+// Mode 1: Interactive Brute-Force (Linear or Smart DIP + TE-Sweep)
 // ============================================================================
-function runInteractiveBrute(startVal, count, customTitle) {
+function runInteractiveBrute(startVal, count, customTitle, forceLinear) {
     var proto = PROTOCOLS[cfg.protoIdx];
     var txReady = false;
     if (proto.enc !== "custom") {
         txReady = subghz.txSetup(cfg.freq);
         if (!txReady) {
-            dialog.error("CC1101 txSetup failed!", true);
+            cc1101Ok = false;
+            dialog.error("CC1101 txSetup failed!\nCheck pins & power.", true);
             return;
         }
+        cc1101Ok = true;
+    }
+
+    var useSmart = cfg.smartDip && !forceLinear && count > 16;
+    var smart = useSmart ? buildSmartPriority(startVal, count, proto.bits) : null;
+    var priLen = smart ? smart.list.length : 0;
+
+    // Build flat sequence only for smart phase; linear phase maps directly
+    var remList = [];
+    if (useSmart) {
+        for (var r = 0; r < count; r++) {
+            var rv = (startVal + r) >>> 0;
+            if (!smart.seen[String(rv)]) remList.push(rv);
+        }
+        smart.seen = null; // free hash map immediately
+    }
+    var total = useSmart ? (priLen + remList.length) : count;
+
+    function getValAt(i) {
+        if (!useSmart) return (startVal + i) >>> 0;
+        if (i < priLen) return smart.list[i];
+        return remList[i - priLen];
     }
 
     var title = customTitle || proto.name;
-    var sub = cfg.freq.toFixed(2) + "MHz";
-    drawHudFrame(title, sub);
+    if (useSmart) title = "DIP:" + title;
+    drawHudFrame(title, cfg.freq.toFixed(2) + "MHz");
 
     var idx = 0;
     var paused = false;
-    var statusMsg = "";
+    var dirty = true;
+    var statusMsg = useSmart ? ("Smart DIP (" + priLen + " priority)") : "";
     var startMs = now();
     var sentCount = 0;
+    var teOffsets = [1.0, 0.85, 1.15];
+    var teStep = 0;
 
     try {
-        while (idx < count) {
-            var curVal = (startVal + idx) >>> 0;
-            var elapsed = (now() - startMs) / 1000;
-            var rate = (sentCount > 2 && elapsed > 0.2) ? (sentCount / elapsed) : 10;
-            var eta = Math.max(0, Math.round((count - idx) / rate));
-
-            updateHud(curVal, idx + 1, count, proto, paused, statusMsg, eta);
+        while (idx < total) {
+            var curVal = getValAt(idx);
+            var activeTe = Math.max(50, Math.round(cfg.te * teOffsets[teStep]));
 
             if (!paused) {
-                var ok = sendSingleCode(proto, curVal, txReady);
+                var elapsed = (now() - startMs) / 1000;
+                var rate = (sentCount > 2 && elapsed > 0.2) ? (sentCount / elapsed) : 10;
+                var eta = Math.max(0, Math.round((total - idx) / rate));
+                var phaseMsg = (useSmart && idx < priLen) ? ("DIP " + (idx + 1) + "/" + priLen) : statusMsg;
+                updateHud(curVal, idx + 1, total, proto, false, phaseMsg, eta, activeTe);
+
+                var ok = sendSingleCode(proto, curVal, txReady, teStep !== 0 ? activeTe : 0);
                 sentCount++;
                 if (!ok) statusMsg = "TX error! Check CC1101";
 
-                // Poll keyboard during delay
                 var waitEnd = now() + cfg.delayMs;
                 var action = "";
                 while (now() < waitEnd) {
@@ -289,68 +365,65 @@ function runInteractiveBrute(startVal, count, customTitle) {
                 }
                 if (action === "") action = readKeyAction();
 
-                if (action === "ESC") {
-                    break;
-                } else if (action === "PAUSE") {
-                    paused = true;
+                if (action === "ESC") break;
+                else if (action === "PAUSE") {
+                    paused = true; dirty = true;
                     statusMsg = "Paused at 0x" + padHex(curVal, proto.bits);
-                    beep(900, 35);
-                    delay(180);
-                    continue;
+                    beep(900, 35); delay(180); continue;
                 } else if (action === "SAVE") {
-                    paused = true;
-                    var saved = saveSubFile(proto, curVal);
-                    statusMsg = saved ? "Saved: " + saved.substring(9) : "Save failed!";
-                    delay(200);
-                    continue;
+                    paused = true; dirty = true;
+                    var sp = saveSubFile(proto, curVal, activeTe);
+                    statusMsg = sp ? "Saved: " + sp.substring(9) : "Save failed!";
+                    delay(200); continue;
                 } else if (action === "PREV") {
-                    paused = true;
+                    paused = true; dirty = true;
                     if (idx > 0) idx--;
                     statusMsg = "Stepped back (paused)";
-                    delay(150);
-                    continue;
+                    delay(150); continue;
                 } else if (action === "ENTER") {
-                    sendSingleCode(proto, curVal, txReady);
+                    sendSingleCode(proto, curVal, txReady, activeTe);
                     statusMsg = "Re-sent 0x" + padHex(curVal, proto.bits);
-                    delay(150);
-                    continue;
+                    delay(150); continue;
                 }
                 idx++;
             } else {
-                // Paused loop: fine-tune exact code
+                if (dirty) {
+                    updateHud(curVal, idx + 1, total, proto, true, statusMsg, 0, activeTe);
+                    dirty = false;
+                }
                 var pAct = readKeyAction();
-                if (pAct === "ESC") {
-                    break;
-                } else if (pAct === "PAUSE") {
-                    paused = false;
+                if (pAct === "ESC") break;
+                else if (pAct === "PAUSE") {
+                    paused = false; teStep = 0; dirty = true;
                     statusMsg = "Resumed";
-                    startMs = now();
-                    sentCount = 0;
-                    beep(1100, 35);
-                    delay(180);
+                    startMs = now(); sentCount = 0;
+                    beep(1100, 35); delay(180);
                 } else if (pAct === "PREV") {
                     if (idx > 0) idx--;
-                    curVal = (startVal + idx) >>> 0;
-                    sendSingleCode(proto, curVal, txReady);
-                    statusMsg = "Back -> TX 0x" + padHex(curVal, proto.bits);
-                    beep(700, 20);
-                    delay(160);
+                    curVal = getValAt(idx);
+                    sendSingleCode(proto, curVal, txReady, activeTe);
+                    statusMsg = "Back -> 0x" + padHex(curVal, proto.bits);
+                    dirty = true; beep(700, 20); delay(160);
                 } else if (pAct === "NEXT") {
-                    if (idx < count - 1) idx++;
-                    curVal = (startVal + idx) >>> 0;
-                    sendSingleCode(proto, curVal, txReady);
-                    statusMsg = "Next -> TX 0x" + padHex(curVal, proto.bits);
-                    beep(850, 20);
-                    delay(160);
+                    if (idx < total - 1) idx++;
+                    curVal = getValAt(idx);
+                    sendSingleCode(proto, curVal, txReady, activeTe);
+                    statusMsg = "Next -> 0x" + padHex(curVal, proto.bits);
+                    dirty = true; beep(850, 20); delay(160);
+                } else if (pAct === "TE") {
+                    teStep = (teStep + 1) % 3;
+                    activeTe = Math.max(50, Math.round(cfg.te * teOffsets[teStep]));
+                    sendSingleCode(proto, curVal, txReady, activeTe);
+                    statusMsg = "TE=" + activeTe + "us -> TX";
+                    dirty = true; beep(950, 20); delay(180);
                 } else if (pAct === "ENTER") {
-                    sendSingleCode(proto, curVal, txReady);
+                    sendSingleCode(proto, curVal, txReady, activeTe);
                     statusMsg = "Sent 0x" + padHex(curVal, proto.bits);
-                    beep(1000, 25);
-                    delay(180);
+                    dirty = true; beep(1000, 25); delay(180);
                 } else if (pAct === "SAVE") {
-                    var sp = saveSubFile(proto, curVal);
-                    statusMsg = sp ? "Saved: " + sp.substring(9) : "Save failed!";
-                    delay(250);
+                    var sv = saveSubFile(proto, curVal, activeTe);
+                    statusMsg = sv ? "Saved: " + sv.substring(9) : "Save failed!";
+                    dirty = true; delay(250);
                 } else {
                     delay(25);
                 }
@@ -360,9 +433,9 @@ function runInteractiveBrute(startVal, count, customTitle) {
         if (txReady) subghz.txEnd();
     }
 
-    if (idx >= count) {
+    if (idx >= total) {
         beep(1500, 80);
-        dialog.success("Done! Sent " + count + " codes", true);
+        dialog.success("Done! Sent " + total + " codes", true);
     }
 }
 
@@ -401,7 +474,6 @@ function runCaptureAndBrute() {
 
     var pName = parseSubField(raw, "Protocol");
     var fStr  = parseSubField(raw, "Frequency");
-    var bStr  = parseSubField(raw, "Bit");
     var kStr  = parseSubField(raw, "Key");
     var teStr = parseSubField(raw, "TE");
 
@@ -410,33 +482,22 @@ function runCaptureAndBrute() {
         return;
     }
 
-    // Parse last 8 hex digits of Key (up to 32-bit value)
     var hexClean = kStr.replace(/\s+/g, "");
     if (hexClean.length > 8) hexClean = hexClean.substring(hexClean.length - 8);
     var capVal = parseInt(hexClean, 16) >>> 0;
     var capFreq = fStr ? (parseInt(fStr, 10) / 1000000) : cfg.freq;
     var capTe = teStr ? parseInt(teStr, 10) : cfg.te;
 
-    // Match protocol preset if known
-    var matchedIdx = cfg.protoIdx;
     for (var i = 0; i < PROTOCOLS.length; i++) {
         if (pName && pName.toLowerCase().indexOf(PROTOCOLS[i].subProto.toLowerCase()) >= 0) {
-            matchedIdx = i;
+            cfg.protoIdx = i;
             break;
         }
     }
-    cfg.protoIdx = matchedIdx;
     cfg.freq = capFreq;
     if (capTe > 50 && capTe < 5000) cfg.te = capTe;
 
     beep(1300, 60);
-
-    var radOpts = {};
-    radOpts["+/- 16  (33 codes)"]   = "16";
-    radOpts["+/- 64  (129 codes)"]  = "64";
-    radOpts["+/- 256 (513 codes)"]  = "256";
-    radOpts["+/- 1024 (2049 codes)"] = "1024";
-    radOpts["Cancel"] = "";
 
     dialog.info(
         "Captured: " + (pName || "Unknown") + "\n" +
@@ -445,35 +506,32 @@ function runCaptureAndBrute() {
         true
     );
 
+    var radOpts = {};
+    radOpts["+/- 16  (33 codes)"]    = "16";
+    radOpts["+/- 64  (129 codes)"]   = "64";
+    radOpts["+/- 256 (513 codes)"]   = "256";
+    radOpts["+/- 1024 (2049 codes)"] = "1024";
+    radOpts["Cancel"] = "";
+
     var radChoice = dialog.choice(radOpts);
     if (!radChoice) return;
     var radius = parseInt(radChoice, 10);
     var startV = (capVal >= radius) ? (capVal - radius) : 0;
-    var totalC = radius * 2 + 1;
-
-    runInteractiveBrute(startV, totalC, "Neighbor: " + PROTOCOLS[cfg.protoIdx].name);
+    runInteractiveBrute(startV, radius * 2 + 1, "Nbr:" + PROTOCOLS[cfg.protoIdx].name, true);
 }
 
 // ============================================================================
 // Mode 3: Fast De Bruijn B(2, n) for 9..12-bit protocols
 // ============================================================================
 function generateDeBruijnPacked(n) {
-    // FKM algorithm, stores bits packed into byte array (~514 bytes for n=12)
     var totalBits = (1 << n) + n - 1;
     var packed = [];
-    var bitCount = 0;
-    var curByte = 0;
-    var curPos = 0;
+    var curByte = 0, curPos = 0;
 
     function pushBit(b) {
         if (b) curByte |= (1 << curPos);
         curPos++;
-        bitCount++;
-        if (curPos === 8) {
-            packed.push(curByte);
-            curByte = 0;
-            curPos = 0;
-        }
+        if (curPos === 8) { packed.push(curByte); curByte = 0; curPos = 0; }
     }
 
     var a = [];
@@ -495,11 +553,7 @@ function generateDeBruijnPacked(n) {
     }
 
     db(1, 1);
-    // Wrap around first (n-1) bits so every n-bit window appears
-    for (var k = 0; k < n - 1; k++) {
-        var b0 = (packed[k >> 3] >> (k & 7)) & 1;
-        pushBit(b0);
-    }
+    for (var k = 0; k < n - 1; k++) pushBit((packed[k >> 3] >> (k & 7)) & 1);
     if (curPos > 0) packed.push(curByte);
     return { bytes: packed, length: totalBits };
 }
@@ -508,108 +562,102 @@ function getPackedBit(packed, idx) {
     return (packed[idx >> 3] >> (idx & 7)) & 1;
 }
 
+function getWindowVal(packed, pos, n, len) {
+    var v = 0;
+    for (var b = 0; b < n && (pos + b) < len; b++) {
+        v = (v << 1) | getPackedBit(packed, pos + b);
+    }
+    return v;
+}
+
+function sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, te) {
+    var pulses = [];
+    var endBit = Math.min(seq.length, bitIdx + chunkBits);
+    if (proto.enc === "came") {
+        pulses.push(proto.pilot);
+        pulses.push(te);
+        for (var i = bitIdx; i < endBit; i++) {
+            if (getPackedBit(seq.bytes, i)) { pulses.push(-2 * te); pulses.push(te); }
+            else                            { pulses.push(-te);     pulses.push(2 * te); }
+        }
+    } else {
+        for (var j = bitIdx; j < endBit; j++) {
+            if (getPackedBit(seq.bytes, j)) { pulses.push(3 * te); pulses.push(-te); }
+            else                            { pulses.push(te);     pulses.push(-3 * te); }
+        }
+        pulses.push(te);
+        pulses.push(proto.pilot);
+    }
+    subghz.txPulses(pulses);
+}
+
 function runDeBruijn() {
     var proto = PROTOCOLS[cfg.protoIdx];
     if (!proto.debruijn) {
-        dialog.warning("De Bruijn is for 9..12-bit protocols\n(CAME, Nice FLO, Linear, Chamberlain).\nSwitch protocol first!", true);
+        dialog.warning("De Bruijn is for 9..12-bit protocols\n(CAME, Nice FLO, Linear, Chamberlain).", true);
         return;
     }
 
     var n = proto.bits;
     var te = cfg.te;
-    drawHudFrame("De Bruijn " + proto.name, cfg.freq.toFixed(2) + "MHz");
+    drawHudFrame("DeBruijn " + proto.name, cfg.freq.toFixed(2) + "MHz");
     display.setTextSize(1);
     display.setTextColor(C_PRI);
-    display.drawString("Generating B(2," + n + ") sequence...", 10, 48);
+    display.drawString("Generating B(2," + n + ")...", 10, 48);
 
     var seq = generateDeBruijnPacked(n);
     var txReady = subghz.txSetup(cfg.freq);
     if (!txReady) {
+        cc1101Ok = false;
         dialog.error("CC1101 txSetup failed!", true);
         return;
     }
+    cc1101Ok = true;
 
     var chunkBits = 64;
     var totalCodes = 1 << n;
     var bitIdx = 0;
     var paused = false;
+    var dirty = true;
     var narrowed = false;
     var narrowStart = 0;
     var startMs = now();
 
     try {
         while (bitIdx < seq.length) {
-            // Reconstruct current n-bit window value for display
-            var winVal = 0;
-            for (var b = 0; b < n && (bitIdx + b) < seq.length; b++) {
-                winVal = (winVal << 1) | getPackedBit(seq.bytes, bitIdx + b);
-            }
-
-            var pct = Math.floor((bitIdx * 100) / seq.length);
-            var elapsed = (now() - startMs) / 1000;
-            var rate = (bitIdx > chunkBits && elapsed > 0.2) ? (bitIdx / elapsed) : 200;
-            var eta = Math.max(0, Math.round((seq.length - bitIdx) / rate));
-
-            updateHud(winVal, Math.min(bitIdx, totalCodes), totalCodes, proto, paused,
-                paused ? "SPC:Resume ENT:Pinpoint ESC:Exit" : "De Bruijn stream (" + chunkBits + "b/burst)", eta);
-
+            var winVal = getWindowVal(seq.bytes, bitIdx, n, seq.length);
             if (!paused) {
-                var pulses = [];
-                var endBit = Math.min(seq.length, bitIdx + chunkBits);
-                if (proto.enc === "came") {
-                    pulses.push(proto.pilot);
-                    pulses.push(te);
-                    for (var i = bitIdx; i < endBit; i++) {
-                        if (getPackedBit(seq.bytes, i)) {
-                            pulses.push(-2 * te);
-                            pulses.push(te);
-                        } else {
-                            pulses.push(-te);
-                            pulses.push(2 * te);
-                        }
-                    }
-                } else {
-                    for (var j = bitIdx; j < endBit; j++) {
-                        if (getPackedBit(seq.bytes, j)) {
-                            pulses.push(3 * te);
-                            pulses.push(-te);
-                        } else {
-                            pulses.push(te);
-                            pulses.push(-3 * te);
-                        }
-                    }
-                    pulses.push(te);
-                    pulses.push(proto.pilot);
-                }
+                var elapsed = (now() - startMs) / 1000;
+                var rate = (bitIdx > chunkBits && elapsed > 0.2) ? (bitIdx / elapsed) : 200;
+                var eta = Math.max(0, Math.round((seq.length - bitIdx) / rate));
+                updateHud(winVal, Math.min(bitIdx, totalCodes), totalCodes, proto, false,
+                    cfg.teSweep ? "De Bruijn + TE Sweep" : "De Bruijn (" + chunkBits + "b/burst)", eta, te);
 
-                subghz.txPulses(pulses);
+                sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, te);
+                if (cfg.teSweep) {
+                    sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, Math.max(50, Math.round(te * 0.85)));
+                    sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, Math.round(te * 1.15));
+                }
 
                 var act = readKeyAction();
                 if (act === "ESC") break;
                 if (act === "PAUSE") {
-                    paused = true;
-                    beep(900, 40);
-                    delay(180);
-                    continue;
+                    paused = true; dirty = true;
+                    beep(900, 40); delay(180); continue;
                 }
-                // Overlap by (n-1) bits between chunks so no boundary code is missed
                 bitIdx += (chunkBits - (n - 1));
                 if (bitIdx >= seq.length - (n - 1)) break;
             } else {
+                if (dirty) {
+                    updateHud(winVal, Math.min(bitIdx, totalCodes), totalCodes, proto, true,
+                        "SPC:Resume ENT:Pinpoint ESC:Exit", 0, te);
+                    dirty = false;
+                }
                 var pa = readKeyAction();
                 if (pa === "ESC") break;
-                if (pa === "PAUSE") {
-                    paused = false;
-                    beep(1100, 35);
-                    delay(180);
-                } else if (pa === "ENTER") {
-                    // Pinpoint mode: step through the last ~128 bit windows one by one!
-                    narrowed = true;
-                    narrowStart = Math.max(0, bitIdx - 128);
-                    break;
-                } else {
-                    delay(25);
-                }
+                else if (pa === "PAUSE") { paused = false; dirty = true; beep(1100, 35); delay(180); }
+                else if (pa === "ENTER") { narrowed = true; narrowStart = Math.max(0, bitIdx - 128); break; }
+                else delay(25);
             }
         }
     } finally {
@@ -617,27 +665,53 @@ function runDeBruijn() {
     }
 
     if (narrowed) {
-        // Step through the De Bruijn window codes around where the user paused
         var winCount = Math.min(160, seq.length - n - narrowStart);
         if (winCount > 0) {
             var txOk = subghz.txSetup(cfg.freq);
             if (!txOk) return;
             drawHudFrame("Pinpoint " + proto.name, cfg.freq.toFixed(2) + "MHz");
-            var wi = 0;
-            var pMsg = "Paused: ,/:Step ENT:Tx S:Save";
+            var wi = 0, pDirty = true, teStep = 0;
+            var teOff = [1.0, 0.85, 1.15];
+            var pMsg = ",/:Step T:TE ENT:Tx S:Save";
             try {
                 while (true) {
-                    var pos = narrowStart + wi;
-                    var wv = 0;
-                    for (var k = 0; k < n; k++) wv = (wv << 1) | getPackedBit(seq.bytes, pos + k);
-                    updateHud(wv, wi + 1, winCount, proto, true, pMsg, 0);
+                    var wv = getWindowVal(seq.bytes, narrowStart + wi, n, seq.length);
+                    var aTe = Math.max(50, Math.round(cfg.te * teOff[teStep]));
+                    if (pDirty) {
+                        updateHud(wv, wi + 1, winCount, proto, true, pMsg, 0, aTe);
+                        pDirty = false;
+                    }
                     var ka = readKeyAction();
                     if (ka === "ESC") break;
-                    else if (ka === "PREV") { if (wi > 0) wi--; sendSingleCode(proto, wv, txOk); pMsg = "TX 0x" + padHex(wv, n); delay(160); }
-                    else if (ka === "NEXT") { if (wi < winCount - 1) wi++; sendSingleCode(proto, wv, txOk); pMsg = "TX 0x" + padHex(wv, n); delay(160); }
-                    else if (ka === "ENTER") { sendSingleCode(proto, wv, txOk); pMsg = "Sent 0x" + padHex(wv, n); beep(1000, 25); delay(180); }
-                    else if (ka === "SAVE") { var sp = saveSubFile(proto, wv); pMsg = sp ? "Saved: " + sp.substring(9) : "Save failed!"; delay(250); }
-                    else delay(25);
+                    else if (ka === "PREV") {
+                        if (wi > 0) wi--;
+                        wv = getWindowVal(seq.bytes, narrowStart + wi, n, seq.length);
+                        sendSingleCode(proto, wv, txOk, aTe);
+                        pMsg = "TX 0x" + padHex(wv, n);
+                        pDirty = true; beep(700, 20); delay(160);
+                    } else if (ka === "NEXT") {
+                        if (wi < winCount - 1) wi++;
+                        wv = getWindowVal(seq.bytes, narrowStart + wi, n, seq.length);
+                        sendSingleCode(proto, wv, txOk, aTe);
+                        pMsg = "TX 0x" + padHex(wv, n);
+                        pDirty = true; beep(850, 20); delay(160);
+                    } else if (ka === "TE") {
+                        teStep = (teStep + 1) % 3;
+                        aTe = Math.max(50, Math.round(cfg.te * teOff[teStep]));
+                        sendSingleCode(proto, wv, txOk, aTe);
+                        pMsg = "TE=" + aTe + "us -> TX";
+                        pDirty = true; beep(950, 20); delay(180);
+                    } else if (ka === "ENTER") {
+                        sendSingleCode(proto, wv, txOk, aTe);
+                        pMsg = "Sent 0x" + padHex(wv, n);
+                        pDirty = true; beep(1000, 25); delay(180);
+                    } else if (ka === "SAVE") {
+                        var sp = saveSubFile(proto, wv, aTe);
+                        pMsg = sp ? "Saved: " + sp.substring(9) : "Save failed!";
+                        pDirty = true; delay(250);
+                    } else {
+                        delay(25);
+                    }
                 }
             } finally {
                 subghz.txEnd();
@@ -656,18 +730,16 @@ function selectProtocolMenu() {
     var opts = {};
     for (var i = 0; i < PROTOCOLS.length; i++) {
         var p = PROTOCOLS[i];
-        var tag = (i === cfg.protoIdx) ? "> " : "  ";
-        opts[tag + p.name + " (" + p.te + "us)"] = String(i);
+        opts[((i === cfg.protoIdx) ? "> " : "  ") + p.name + " (" + p.te + "us)"] = String(i);
     }
     var c = dialog.choice(opts);
-    if (c !== "") applyPreset(parseInt(c, 10));
+    if (c !== "") { applyPreset(parseInt(c, 10)); probeCC1101(); }
 }
 
 function selectFreqMenu() {
     var opts = {};
     for (var i = 0; i < FREQUENCIES.length; i++) {
-        var f = FREQUENCIES[i];
-        opts[f.toFixed(2) + " MHz"] = String(f);
+        opts[FREQUENCIES[i].toFixed(2) + " MHz"] = String(FREQUENCIES[i]);
     }
     opts["Custom MHz..."] = "custom";
     var c = dialog.choice(opts);
@@ -680,28 +752,35 @@ function selectFreqMenu() {
     } else {
         cfg.freq = parseFloat(c);
     }
+    probeCC1101();
 }
 
 function settingsMenu() {
     while (true) {
         var p = PROTOCOLS[cfg.protoIdx];
         var opts = {};
-        opts["Start HEX: 0x" + padHex(cfg.startVal, p.bits)] = "start";
+        opts["Order: " + (cfg.smartDip ? "Smart DIP" : "Linear")] = "dip";
+        opts["TE Sweep +-15%: " + (cfg.teSweep ? "ON" : "OFF")]   = "sweep";
+        opts["Start HEX: 0x" + padHex(cfg.startVal, p.bits)]      = "start";
         opts["Range bits: " + cfg.rangeBits + " (" + (1 << cfg.rangeBits) + ")"] = "bits";
-        opts["TE (us): " + cfg.te] = "te";
-        opts["Repeats: " + cfg.repeat] = "rep";
+        opts["TE (us): " + cfg.te]       = "te";
+        opts["Repeats: " + cfg.repeat]   = "rep";
         opts["Delay (ms): " + cfg.delayMs] = "delay";
         opts["Sound: " + (cfg.sound ? "ON" : "OFF")] = "sound";
-        opts["Back"] = "";
+        opts["Re-check CC1101"]          = "probe";
+        opts["Back"]                     = "";
 
         var c = dialog.choice(opts);
         if (c === "") break;
-        else if (c === "start") {
+        else if (c === "dip")   cfg.smartDip = !cfg.smartDip;
+        else if (c === "sweep") cfg.teSweep = !cfg.teSweep;
+        else if (c === "probe") {
+            var ok = probeCC1101();
+            if (ok) { beep(1400, 50); dialog.success("CC1101 OK @ " + cfg.freq.toFixed(2) + " MHz", true); }
+            else    { beep(300, 120); dialog.error("CC1101 NOT detected!", true); }
+        } else if (c === "start") {
             var hs = keyboard.hexKeyboard(padHex(cfg.startVal, p.bits), 8, "Start HEX:");
-            if (hs !== "") {
-                var v = parseInt(hs, 16);
-                if (!isNaN(v)) cfg.startVal = v >>> 0;
-            }
+            if (hs !== "") { var v = parseInt(hs, 16); if (!isNaN(v)) cfg.startVal = v >>> 0; }
         } else if (c === "bits") {
             var bs = keyboard.numKeyboard(String(cfg.rangeBits), 2, "Range bits (1..16):");
             var bv = parseInt(bs, 10);
@@ -729,23 +808,26 @@ function settingsMenu() {
 // Main Loop
 // ============================================================================
 applyPreset(0);
-beep(1200, 40);
+probeCC1101();
+beep(cc1101Ok ? 1300 : 350, 50);
 
 while (true) {
     var p = PROTOCOLS[cfg.protoIdx];
     var total = 1 << cfg.rangeBits;
+    var hwTag = cc1101Ok ? "CC1101:OK" : "CC1101:ERR";
+    var modeTag = (cfg.smartDip ? "DIP" : "LIN") + (cfg.teSweep ? "+SWP" : "");
     var menu = {};
-    menu[">> Start Brute (" + total + ")"]    = "brute";
-    menu[">> Fast De Bruijn (" + p.bits + "b)"] = "debruijn";
-    menu[">> Capture -> Neighbor"]             = "capture";
-    menu["Protocol: " + p.name]                = "proto";
-    menu["Freq: " + cfg.freq.toFixed(2) + " MHz"] = "freq";
+    menu[">> Start Brute (" + total + " " + modeTag + ")"] = "brute";
+    menu[">> Fast De Bruijn (" + p.bits + "b)"]            = "debruijn";
+    menu[">> Capture -> Neighbor"]                         = "capture";
+    menu["Protocol: " + p.name + " [" + hwTag + "]"]       = "proto";
+    menu["Freq: " + cfg.freq.toFixed(2) + " MHz"]          = "freq";
     menu["Settings (0x" + padHex(cfg.startVal, p.bits) + ")"] = "settings";
-    menu["Exit"]                               = "";
+    menu["Exit"]                                           = "";
 
     var choice = dialog.choice(menu);
     if (choice === "") break;
-    else if (choice === "brute")    runInteractiveBrute(cfg.startVal, total, p.name);
+    else if (choice === "brute")    runInteractiveBrute(cfg.startVal, total, p.name, false);
     else if (choice === "debruijn") runDeBruijn();
     else if (choice === "capture")  runCaptureAndBrute();
     else if (choice === "proto")    selectProtocolMenu();
