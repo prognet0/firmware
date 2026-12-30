@@ -1,5 +1,6 @@
-// RF Hunter v2 — SubGHz Brute / Smart DIP / TE-Sweep / Capture-Neighbor / De Bruijn
+// RF Hunter v5 — SubGHz Super Auto / Smart DIP / TE-Sweep / Capture-Buttons / De Bruijn
 // For M5Stack Cardputer + CC1101 (Bruce Cyber Cyan fork, mquickjs ES5, 240x135)
+// Protocol timings verified against src/modules/rf/protocols/rf_registry.cpp
 
 var display = require('display');
 var keyboard = require('keyboard');
@@ -19,19 +20,27 @@ var C_RED = 0xF800;
 var W = display.width();
 var H = display.height();
 
+// Verified protocol table (timings in us, matching Bruce rf_registry.cpp)
+// enc:
+//   "came"      -> space-coded: sync [pilot, +te],       0=[-2te,+te], 1=[-te,+2te]
+//   "nice"      -> space-coded: sync [pilot, +te],       0=[-te,+2te], 1=[-2te,+te]
+//   "gatetx"    -> space-coded: sync [-17150, +2te],     0=[-te,+2te], 1=[-2te,+te]
+//   "princeton" -> high-first:  0=[+te,-3te], 1=[+3te,-te], sync [+syncHi, pilot]
+//   "custom"    -> fallback via subghz.transmit()
 var PROTOCOLS = [
-    { name: "CAME 12b (gates)",      subProto: "CAME",        bits: 12, te: 320,  rep: 4, freq: 433.92, enc: "came",      pilot: -11520, debruijn: true  },
-    { name: "Nice FLO 12b (gates)",  subProto: "Nice FLO",    bits: 12, te: 700,  rep: 4, freq: 433.92, enc: "nice",      pilot: -25200, debruijn: true  },
-    { name: "Holtek 12b (relay)",    subProto: "Holtek",      bits: 12, te: 430,  rep: 4, freq: 433.92, enc: "nice",      pilot: -15480, debruijn: true  },
-    { name: "CAME 24b (gates)",      subProto: "CAME",        bits: 24, te: 320,  rep: 4, freq: 433.92, enc: "came",      pilot: -11520, debruijn: false },
-    { name: "Princeton 24b (sock)",  subProto: "Princeton",   bits: 24, te: 350,  rep: 4, freq: 433.92, enc: "princeton", pilot: -10850, debruijn: false },
-    { name: "GateTX 24b (gates)",    subProto: "GateTX",      bits: 24, te: 350,  rep: 4, freq: 433.92, enc: "gatetx",    pilot: -10850, debruijn: false },
-    { name: "Linear 10b (US)",       subProto: "Linear",      bits: 10, te: 500,  rep: 4, freq: 300.00, enc: "princeton", pilot: -18000, debruijn: true  },
-    { name: "Chamberlain 9b (US)",   subProto: "Chamberlain", bits: 9,  te: 1000, rep: 4, freq: 390.00, enc: "princeton", pilot: -39000, debruijn: true  },
-    { name: "Custom (CLI)",          subProto: "Princeton",   bits: 24, te: 174,  rep: 6, freq: 433.92, enc: "custom",    pilot: -10000, debruijn: false }
+    { name: "CAME 12b (gates)",      subProto: "CAME",        bits: 12, te: 320,  rep: 4, freq: 433.92, enc: "came",      pilot: -11520, syncHi: 320,  debruijn: true,  dict: "dip12"     },
+    { name: "Nice FLO 12b (gates)",  subProto: "Nice FLO",    bits: 12, te: 700,  rep: 4, freq: 433.92, enc: "nice",      pilot: -25200, syncHi: 700,  debruijn: true,  dict: "dip12"     },
+    { name: "Holtek 12b (CN/relay)", subProto: "Holtek",      bits: 12, te: 430,  rep: 4, freq: 433.92, enc: "nice",      pilot: -15480, syncHi: 430,  debruijn: true,  dict: "dip12"     },
+    { name: "Ansonic 12b (gates)",   subProto: "Ansonic",     bits: 12, te: 555,  rep: 4, freq: 433.92, enc: "nice",      pilot: -19425, syncHi: 555,  debruijn: true,  dict: "dip12"     },
+    { name: "Princeton 24b (CN)",    subProto: "Princeton",   bits: 24, te: 350,  rep: 4, freq: 433.92, enc: "princeton", pilot: -10850, syncHi: 350,  debruijn: false, dict: "princeton" },
+    { name: "CAME 24b (gates)",      subProto: "CAME",        bits: 24, te: 320,  rep: 4, freq: 433.92, enc: "came",      pilot: -11520, syncHi: 320,  debruijn: false, dict: "came24"    },
+    { name: "GateTX 24b (gates)",    subProto: "GateTX",      bits: 24, te: 350,  rep: 4, freq: 433.92, enc: "gatetx",    pilot: -17150, syncHi: 700,  debruijn: false, dict: "gatetx"    },
+    { name: "Linear 10b (US)",       subProto: "Linear",      bits: 10, te: 500,  rep: 4, freq: 300.00, enc: "princeton", pilot: -21000, syncHi: 1500, debruijn: true,  dict: "dip12"     },
+    { name: "Chamberlain 9b (US)",   subProto: "Chamberlain", bits: 9,  te: 1000, rep: 4, freq: 390.00, enc: "princeton", pilot: -39000, syncHi: 1000, debruijn: true,  dict: "dip12"     },
+    { name: "Custom (CLI)",          subProto: "Princeton",   bits: 24, te: 174,  rep: 6, freq: 433.92, enc: "custom",    pilot: -10000, syncHi: 174,  debruijn: false, dict: "princeton" }
 ];
 
-var FREQUENCIES = [300.00, 310.00, 315.00, 318.00, 390.00, 433.92, 868.35, 915.00];
+var FREQUENCIES = [300.00, 310.00, 315.00, 318.00, 390.00, 433.42, 433.92, 868.35, 868.80, 915.00];
 
 var cfg = {
     protoIdx: 0,
@@ -91,17 +100,17 @@ function applyPreset(idx) {
     cfg.te = p.te;
     cfg.repeat = p.rep;
     cfg.rangeBits = (p.bits <= 12) ? p.bits : 8;
-    cfg.startVal = (p.bits <= 12) ? 0 : 0x445700;
+    cfg.startVal = (p.bits <= 12) ? 0 : 0x555550;
 }
 
-// Build pulse array for a single code with explicit TE
+// Build pulse array matching Bruce rf_registry.cpp
 function buildPulses(proto, val, te, repeat) {
     var pulses = [];
     var bits = proto.bits;
     var r, i, bit;
+    var syncHi = (proto.enc === "gatetx") ? (2 * te) : ((proto.syncHi && proto.te) ? Math.round(te * (proto.syncHi / proto.te)) : te);
     for (r = 0; r < repeat; r++) {
         if (proto.enc === "came") {
-            // Canonical Flipper/Bruce CAME: 0 = 2*Te LOW + 1*Te HIGH, 1 = 1*Te LOW + 2*Te HIGH
             pulses.push(proto.pilot);
             pulses.push(te);
             for (i = bits - 1; i >= 0; i--) {
@@ -109,30 +118,22 @@ function buildPulses(proto, val, te, repeat) {
                 if (bit) { pulses.push(-te);     pulses.push(2 * te); }
                 else     { pulses.push(-2 * te); pulses.push(te); }
             }
-        } else if (proto.enc === "nice") {
-            // Nice FLO / Holtek: 0 = 1*Te LOW + 2*Te HIGH, 1 = 2*Te LOW + 1*Te HIGH
+        } else if (proto.enc === "nice" || proto.enc === "gatetx") {
             pulses.push(proto.pilot);
-            pulses.push(te);
+            pulses.push(syncHi);
             for (i = bits - 1; i >= 0; i--) {
                 bit = (val >>> i) & 1;
                 if (bit) { pulses.push(-2 * te); pulses.push(te); }
                 else     { pulses.push(-te);     pulses.push(2 * te); }
             }
-        } else if (proto.enc === "gatetx") {
-            pulses.push(te);
-            pulses.push(proto.pilot);
-            for (i = bits - 1; i >= 0; i--) {
-                bit = (val >>> i) & 1;
-                if (bit) { pulses.push(2 * te); pulses.push(-te); }
-                else     { pulses.push(te);     pulses.push(-2 * te); }
-            }
         } else {
+            // Princeton / Linear / Chamberlain (high-first 1:3 / 3:1)
             for (i = bits - 1; i >= 0; i--) {
                 bit = (val >>> i) & 1;
                 if (bit) { pulses.push(3 * te); pulses.push(-te); }
                 else     { pulses.push(te);     pulses.push(-3 * te); }
             }
-            pulses.push(te);
+            pulses.push(syncHi);
             pulses.push(proto.pilot);
         }
     }
@@ -153,7 +154,6 @@ function sendSingleCode(proto, val, txReady, overrideTe) {
     if (!cfg.teSweep || overrideTe) {
         return sendWithTe(proto, val, baseTe, txReady);
     }
-    // TE-Sweep: nominal, -15%, +15%
     var r1 = sendWithTe(proto, val, baseTe, txReady);
     var r2 = sendWithTe(proto, val, Math.max(50, Math.round(baseTe * 0.85)), txReady);
     var r3 = sendWithTe(proto, val, Math.round(baseTe * 1.15), txReady);
@@ -181,10 +181,11 @@ function saveSubFile(proto, val, teUsed) {
     return ok ? path : "";
 }
 
-// Smart DIP / Popular-first priority list (compact, within [startVal, startVal+count))
-function buildSmartPriority(startVal, count, bits) {
+// Protocol-specific Smart priority dictionaries (real structures per protocol!)
+function buildSmartPriority(proto, startVal, count) {
     var list = [];
     var seen = {};
+    var bits = proto.bits;
     var maxVal = (startVal + count - 1) >>> 0;
     var mask = (bits >= 24) ? 0xFFFFFF : ((1 << bits) - 1);
 
@@ -197,35 +198,56 @@ function buildSmartPriority(startVal, count, bits) {
         list.push(v);
     }
 
-    // Classic DIP & factory defaults
-    var classics = [
-        0x000, 0xFFF, 0x555, 0xAAA, 0x333, 0xCCC, 0x0F0, 0xF0F, 0x00F, 0xFF0,
-        0x123, 0x321, 0x111, 0x222, 0x444, 0x777, 0x888, 0xEEE, 0x999, 0x666,
-        0x000000, 0xFFFFFF, 0x555555, 0xAAAAAA, 0x123456, 0xABCDEF
-    ];
-    var i, j;
-    for (i = 0; i < classics.length; i++) add(classics[i]);
+    var i, j, b;
+    var btns4 = [0x1, 0x2, 0x4, 0x8, 0x3, 0xC, 0xF];
 
-    // Single-bit and inverted single-bit DIP switches
-    for (i = 0; i < bits; i++) {
-        add(1 << i);
-        add(mask ^ (1 << i));
+    if (proto.dict === "princeton") {
+        // PT2262 (tri-state 00/01/11, no 10!) + EV1527 (20b ID + 4b btn)
+        var ptBases = [
+            0x555550, 0x000000, 0xFFFFF0, // all-Float, all-GND, all-VCC
+            0x155550, 0x455550, 0x515550, 0x545550, 0x551550, 0x554550, 0x555150, 0x555450,
+            0x055550, 0x505550, 0x550550, 0x555050, 0x005550, 0x550050,
+            0x111110, 0x333330, 0x444440, 0xCCCCC0, 0x555500, 0x000550
+        ];
+        for (i = 0; i < ptBases.length; i++) {
+            for (j = 0; j < 4; j++) add(ptBases[i] | btns4[j]);
+        }
+        add(0x555555); add(0x555553); add(0x55555C); add(0x55555F);
+        add(0x000003); add(0x00000C); add(0x00000F); add(0xFFFFFF);
+    } else if (proto.dict === "gatetx") {
+        // GateTX 24b: 16-bit serial + 4-bit btn (F/E/D/C or 1/2/4/8) + 4-bit tail
+        var gSerials = [0x0000, 0x0001, 0x0002, 0x0010, 0x0100, 0x1111, 0x1234, 0x5555, 0xAAAA, 0xFFFF];
+        var gBtns = [0xF0, 0xE0, 0xD0, 0xC0, 0x10, 0x20, 0x40, 0x80, 0x0F, 0x01, 0x02, 0x04];
+        for (i = 0; i < gSerials.length; i++) {
+            for (j = 0; j < gBtns.length; j++) add((gSerials[i] << 8) | gBtns[j]);
+        }
+    } else if (proto.dict === "came24") {
+        // CAME 24b: 20-22b code + 2-4b button (1,2,4,8 / 0..3)
+        var cBases = [
+            0x000000, 0x000010, 0x000100, 0x001000, 0x010000, 0x100000,
+            0xC00000, 0xF00000, 0x555550, 0xAAAAA0, 0x123450, 0xABCDE0, 0xFFFFF0
+        ];
+        for (i = 0; i < cBases.length; i++) {
+            for (j = 0; j < btns4.length; j++) add(cBases[i] | btns4[j]);
+        }
+    } else {
+        // 9..12-bit classic DIP & factory defaults
+        var classics = [
+            0x000, 0xFFF, 0x555, 0xAAA, 0x333, 0xCCC, 0x0F0, 0xF0F, 0x00F, 0xFF0,
+            0x123, 0x321, 0x111, 0x222, 0x444, 0x777, 0x888, 0xEEE, 0x999, 0x666
+        ];
+        for (i = 0; i < classics.length; i++) add(classics[i]);
+        for (i = 0; i < bits; i++) { add(1 << i); add(mask ^ (1 << i)); }
+        for (i = 0; i < bits - 1; i++) { add(3 << i); add(mask ^ (3 << i)); }
+        for (i = 1; i < 16; i++) {
+            var rep = 0;
+            for (j = 0; j < Math.ceil(bits / 4); j++) rep = (rep << 4) | i;
+            add(rep);
+        }
+        var edge = Math.min(16, count);
+        for (i = 0; i < edge; i++) add(startVal + i);
+        for (i = 0; i < edge; i++) add(maxVal - i);
     }
-    // Adjacent 2-bit DIP pairs
-    for (i = 0; i < bits - 1; i++) {
-        add((3 << i));
-        add(mask ^ (3 << i));
-    }
-    // Repeating nibbles within range
-    for (i = 1; i < 16; i++) {
-        var rep = 0;
-        for (j = 0; j < Math.ceil(bits / 4); j++) rep = (rep << 4) | i;
-        add(rep);
-    }
-    // Low & high edges of range (first 16 and last 16)
-    var edge = Math.min(16, count);
-    for (i = 0; i < edge; i++) add(startVal + i);
-    for (i = 0; i < edge; i++) add(maxVal - i);
 
     return { list: list, seen: seen };
 }
@@ -319,10 +341,9 @@ function runInteractiveBrute(startVal, count, customTitle, forceLinear, smartOnl
     }
 
     var useSmart = smartOnly || (cfg.smartDip && !forceLinear && count > 16);
-    var smart = useSmart ? buildSmartPriority(startVal, count, proto.bits) : null;
+    var smart = useSmart ? buildSmartPriority(proto, startVal, count) : null;
     var priLen = smart ? smart.list.length : 0;
 
-    // Build flat sequence only for smart phase; linear phase maps directly
     var remList = [];
     if (useSmart && !smartOnly) {
         for (var r = 0; r < count; r++) {
@@ -330,7 +351,7 @@ function runInteractiveBrute(startVal, count, customTitle, forceLinear, smartOnl
             if (!smart.seen[String(rv)]) remList.push(rv);
         }
     }
-    if (smart) smart.seen = null; // free hash map immediately
+    if (smart) smart.seen = null;
     var total = smartOnly ? priLen : (useSmart ? (priLen + remList.length) : count);
 
     function getValAt(i) {
@@ -340,13 +361,13 @@ function runInteractiveBrute(startVal, count, customTitle, forceLinear, smartOnl
     }
 
     var title = customTitle || proto.name;
-    if (useSmart) title = "DIP:" + title;
+    if (useSmart && !customTitle) title = "DIP:" + title;
     drawHudFrame(title, cfg.freq.toFixed(2) + "MHz");
 
     var idx = 0;
     var paused = false;
     var dirty = true;
-    var statusMsg = useSmart ? ("Smart DIP (" + priLen + " priority)") : "";
+    var statusMsg = useSmart ? ("Smart (" + priLen + " keys)") : "";
     var startMs = now();
     var sentCount = 0;
     var teOffsets = [1.0, 0.85, 1.15];
@@ -361,7 +382,7 @@ function runInteractiveBrute(startVal, count, customTitle, forceLinear, smartOnl
                 var elapsed = (now() - startMs) / 1000;
                 var rate = (sentCount > 2 && elapsed > 0.2) ? (sentCount / elapsed) : 10;
                 var eta = Math.max(0, Math.round((total - idx) / rate));
-                var phaseMsg = (useSmart && idx < priLen) ? ("DIP " + (idx + 1) + "/" + priLen) : statusMsg;
+                var phaseMsg = (useSmart && idx < priLen) ? ("Smart " + (idx + 1) + "/" + priLen) : statusMsg;
                 updateHud(curVal, idx + 1, total, proto, false, phaseMsg, eta, activeTe);
 
                 var ok = sendSingleCode(proto, curVal, txReady, teStep !== 0 ? activeTe : 0);
@@ -454,7 +475,7 @@ function runInteractiveBrute(startVal, count, customTitle, forceLinear, smartOnl
 }
 
 // ============================================================================
-// Mode 2: Capture Signal -> Neighbor Brute
+// Mode 2: Capture Signal -> Buttons (16) or Neighbor Brute
 // ============================================================================
 function parseSubField(text, fieldName) {
     var lines = text.split("\n");
@@ -472,7 +493,7 @@ function runCaptureAndBrute() {
     display.drawFillRect(0, 0, W, 18, C_SEC);
     display.setTextSize(1);
     display.setTextColor(C_WHT);
-    display.drawString("Capture -> Neighbor Brute", 6, 5);
+    display.drawString("Capture -> Buttons / Neighbor", 6, 5);
     display.setTextColor(C_PRI);
     display.drawString("Freq: " + cfg.freq.toFixed(2) + " MHz", 10, 34);
     display.setTextColor(C_WHT);
@@ -488,6 +509,7 @@ function runCaptureAndBrute() {
 
     var pName = parseSubField(raw, "Protocol");
     var fStr  = parseSubField(raw, "Frequency");
+    var bStr  = parseSubField(raw, "Bit");
     var kStr  = parseSubField(raw, "Key");
     var teStr = parseSubField(raw, "TE");
 
@@ -500,12 +522,15 @@ function runCaptureAndBrute() {
     if (hexClean.length > 8) hexClean = hexClean.substring(hexClean.length - 8);
     var capVal = parseInt(hexClean, 16) >>> 0;
     var capFreq = fStr ? (parseInt(fStr, 10) / 1000000) : cfg.freq;
+    var capBits = bStr ? parseInt(bStr, 10) : 0;
     var capTe = teStr ? parseInt(teStr, 10) : cfg.te;
 
     for (var i = 0; i < PROTOCOLS.length; i++) {
         if (pName && pName.toLowerCase().indexOf(PROTOCOLS[i].subProto.toLowerCase()) >= 0) {
-            cfg.protoIdx = i;
-            break;
+            if (!capBits || PROTOCOLS[i].bits === capBits) {
+                cfg.protoIdx = i;
+                break;
+            }
         }
     }
     cfg.freq = capFreq;
@@ -521,17 +546,25 @@ function runCaptureAndBrute() {
     );
 
     var radOpts = {};
-    radOpts["+/- 16  (33 codes)"]    = "16";
-    radOpts["+/- 64  (129 codes)"]   = "64";
-    radOpts["+/- 256 (513 codes)"]   = "256";
-    radOpts["+/- 1024 (2049 codes)"] = "1024";
+    radOpts["Buttons only (16 codes)"] = "btns";
+    radOpts["Neighbor +/- 16 (33)"]    = "n16";
+    radOpts["Neighbor +/- 64 (129)"]   = "n64";
+    radOpts["Neighbor +/- 256 (513)"]  = "n256";
+    radOpts["Neighbor +/- 1024 (2049)"] = "n1024";
     radOpts["Cancel"] = "";
 
     var radChoice = dialog.choice(radOpts);
     if (!radChoice) return;
-    var radius = parseInt(radChoice, 10);
-    var startV = (capVal >= radius) ? (capVal - radius) : 0;
-    runInteractiveBrute(startV, radius * 2 + 1, "Nbr:" + PROTOCOLS[cfg.protoIdx].name, true);
+
+    if (radChoice === "btns") {
+        // Keep remote ID (upper bits), brute all 16 button values (0x0..0xF)
+        var baseId = (capVal & 0xFFFFFFF0) >>> 0;
+        runInteractiveBrute(baseId, 16, "Btns:" + PROTOCOLS[cfg.protoIdx].subProto, true, false, false);
+    } else {
+        var radius = parseInt(radChoice.substring(1), 10);
+        var startV = (capVal >= radius) ? (capVal - radius) : 0;
+        runInteractiveBrute(startV, radius * 2 + 1, "Nbr:" + PROTOCOLS[cfg.protoIdx].subProto, true, false, false);
+    }
 }
 
 // ============================================================================
@@ -587,6 +620,7 @@ function getWindowVal(packed, pos, n, len) {
 function sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, te) {
     var pulses = [];
     var endBit = Math.min(seq.length, bitIdx + chunkBits);
+    var syncHi = (proto.syncHi && proto.te) ? Math.round(te * (proto.syncHi / proto.te)) : te;
     if (proto.enc === "came") {
         pulses.push(proto.pilot);
         pulses.push(te);
@@ -606,7 +640,7 @@ function sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, te) {
             if (getPackedBit(seq.bytes, j)) { pulses.push(3 * te); pulses.push(-te); }
             else                            { pulses.push(te);     pulses.push(-3 * te); }
         }
-        pulses.push(te);
+        pulses.push(syncHi);
         pulses.push(proto.pilot);
     }
     subghz.txPulses(pulses);
@@ -615,7 +649,7 @@ function sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, te) {
 function runDeBruijn(silentDone, customTitle) {
     var proto = PROTOCOLS[cfg.protoIdx];
     if (!proto.debruijn) {
-        dialog.warning("De Bruijn is for 9..12-bit protocols\n(CAME, Nice FLO, Linear, Chamberlain).", true);
+        dialog.warning("De Bruijn is for 9..12-bit protocols\n(CAME, Nice FLO, Holtek, Ansonic,\nLinear, Chamberlain).", true);
         return "ERR";
     }
 
@@ -631,7 +665,7 @@ function runDeBruijn(silentDone, customTitle) {
     if (!txReady) {
         cc1101Ok = false;
         dialog.error("CC1101 txSetup failed!", true);
-        return;
+        return "ERR";
     }
     cc1101Ok = true;
 
@@ -689,8 +723,8 @@ function runDeBruijn(silentDone, customTitle) {
         var winCount = Math.min(160, seq.length - n - narrowStart);
         if (winCount > 0) {
             var txOk = subghz.txSetup(cfg.freq);
-            if (!txOk) return;
-            drawHudFrame("Pinpoint " + proto.name, cfg.freq.toFixed(2) + "MHz");
+            if (!txOk) return "ERR";
+            drawHudFrame("Pinpoint " + proto.subProto, cfg.freq.toFixed(2) + "MHz");
             var wi = 0, pDirty = true, teStep = 0;
             var teOff = [1.0, 0.85, 1.15];
             var pMsg = ",/:Step T:TE ENT:Tx S:Save";
@@ -738,41 +772,48 @@ function runDeBruijn(silentDone, customTitle) {
                 subghz.txEnd();
             }
         }
+        return "PINPOINT";
     } else if (bitIdx >= seq.length - (n - 1)) {
         beep(1500, 80);
         if (!silentDone) dialog.success("De Bruijn complete!\nAll " + totalCodes + " codes sent.", true);
         return "DONE";
     }
-    return narrowed ? "PINPOINT" : "STOP";
+    return "STOP";
 }
 
+// ============================================================================
+// Mode 4: Super Auto (RU/EU/CN 433, 433+868, ALL 300-868)
+// ============================================================================
 function runSuperAuto() {
     var profOpts = {};
-    profOpts["433.92 MHz (RU/EU ~45s)"] = "p433";
-    profOpts["433+868 MHz (EU ~1.5m)"]  = "p868";
-    profOpts["ALL 300-868 (Full ~2m)"]  = "pall";
-    profOpts["Cancel"]                  = "";
+    profOpts["433.92 MHz (RU/EU/CN ~1m)"] = "p433";
+    profOpts["433+868 MHz (EU ~2m)"]      = "p868";
+    profOpts["ALL 300-868 (Full ~2.5m)"]  = "pall";
+    profOpts["Cancel"]                    = "";
 
     var prof = dialog.choice(profOpts);
     if (!prof) return;
 
-    // Each step: { idx: protocol index, freq: MHz, mode: "db" (100% De Bruijn) | "dip" (Smart DIP 24b) }
+    // Indices in PROTOCOLS:
+    // 0:CAME12, 1:NiceFLO12, 2:Holtek12, 3:Ansonic12, 4:Princeton24, 5:CAME24, 6:GateTX24, 7:Linear10, 8:Chamb9
     var plan = [
         { idx: 0, freq: 433.92, mode: "db"  }, // CAME 12b (4096)
         { idx: 1, freq: 433.92, mode: "db"  }, // Nice FLO 12b (4096)
         { idx: 2, freq: 433.92, mode: "db"  }, // Holtek 12b (4096)
-        { idx: 4, freq: 433.92, mode: "dip" }, // Princeton 24b (factory/DIP)
-        { idx: 3, freq: 433.92, mode: "dip" }, // CAME 24b (factory/DIP)
-        { idx: 5, freq: 433.92, mode: "dip" }  // GateTX 24b (factory/DIP)
+        { idx: 3, freq: 433.92, mode: "db"  }, // Ansonic 12b (4096)
+        { idx: 4, freq: 433.92, mode: "dip" }, // Princeton 24b (PT2262/EV1527 dict)
+        { idx: 5, freq: 433.92, mode: "dip" }, // CAME 24b dict
+        { idx: 6, freq: 433.92, mode: "dip" }  // GateTX 24b dict
     ];
     if (prof === "p868" || prof === "pall") {
-        plan.push({ idx: 0, freq: 868.35, mode: "db" }); // CAME 12b @ 868.35
-        plan.push({ idx: 1, freq: 868.35, mode: "db" }); // Nice FLO 12b @ 868.35
+        plan.push({ idx: 0, freq: 868.35, mode: "db" });
+        plan.push({ idx: 1, freq: 868.35, mode: "db" });
     }
     if (prof === "pall") {
-        plan.push({ idx: 6, freq: 300.00, mode: "db" }); // Linear 10b (1024)
-        plan.push({ idx: 7, freq: 390.00, mode: "db" }); // Chamberlain 9b (512)
-        plan.push({ idx: 7, freq: 315.00, mode: "db" }); // Chamberlain 9b @ 315
+        plan.push({ idx: 4, freq: 315.00, mode: "dip" }); // CN 315MHz Princeton
+        plan.push({ idx: 7, freq: 300.00, mode: "db"  }); // Linear 10b
+        plan.push({ idx: 8, freq: 390.00, mode: "db"  }); // Chamberlain 9b
+        plan.push({ idx: 8, freq: 315.00, mode: "db"  }); // Chamberlain 9b @ 315
     }
 
     var savedIdx = cfg.protoIdx;
@@ -796,7 +837,7 @@ function runSuperAuto() {
         if (res === "DONE") {
             completed++;
         } else {
-            break; // User pressed ESC or entered Pinpoint
+            break;
         }
     }
 
@@ -818,7 +859,6 @@ function selectProtocolMenu() {
     var opts = {};
     for (var i = 0; i < PROTOCOLS.length; i++) {
         var p = PROTOCOLS[i];
-        // Use >=2 char values ("p0".."p8") to avoid 1-char stack buffer bug in dialog_js
         opts[((i === cfg.protoIdx) ? "> " : "  ") + p.name + " (" + p.te + "us)"] = "p" + i;
     }
     var c = dialog.choice(opts);
@@ -912,7 +952,7 @@ while (true) {
     menu[">> Super Auto (All Protocols)"]                = "auto12";
     menu[">> Start Brute (" + total + " " + modeTag + ")"] = "brute";
     menu[">> Fast De Bruijn (" + p.bits + "b)"]            = "debruijn";
-    menu[">> Capture -> Neighbor"]                         = "capture";
+    menu[">> Capture -> Buttons/Nbr"]                      = "capture";
     menu["Protocol: " + p.name + " [" + hwTag + "]"]       = "proto";
     menu["Freq: " + cfg.freq.toFixed(2) + " MHz"]          = "freq";
     menu["Settings (0x" + padHex(cfg.startVal, p.bits) + ")"] = "settings";
