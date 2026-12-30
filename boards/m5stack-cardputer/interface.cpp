@@ -524,11 +524,11 @@ void InputHandler(void) {
 
                 if (i == ';') {
                     arrow_up = true;
-                    PrevPress = true;
+                    UpPress = true;
                 }
                 if (i == '.') {
                     arrow_dw = true;
-                    NextPress = true;
+                    DownPress = true;
                 }
                 if (i == '/') {
                     arrow_ry = true;

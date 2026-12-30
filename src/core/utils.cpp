@@ -1,7 +1,9 @@
 #include "utils.h"
 #include "core/wifi/wifi_common.h" //to return MAC addr
+#include "hal/power/gauge.h"
 #include "scrollableTextArea.h"
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 #include <globals.h>
 
 /*********************************************************************
@@ -136,14 +138,35 @@ void showDeviceInfo() {
     ScrollableTextArea area = ScrollableTextArea("DEVICE INFO");
 
     area.addLine("Bruce Version: " + String(BRUCE_VERSION));
+#if defined(BRUCE_FAST_BOOT_UI)
+    area.addLine("Fork: MyBruce S3-Lite");
+#endif
     area.addLine("EEPROM size: " + String(EEPROMSIZE));
     area.addLine("");
     area.addLine("[MEMORY]");
     area.addLine("Total heap: " + formatBytes(ESP.getHeapSize()));
     area.addLine("Free heap: " + formatBytes(ESP.getFreeHeap()));
+    area.addLine("Min free heap: " + formatBytes(ESP.getMinFreeHeap()));
+    area.addLine("Largest DMA: " + formatBytes(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)));
     if (psramFound()) {
         area.addLine("Total PSRAM: " + formatBytes(ESP.getPsramSize()));
         area.addLine("Free PSRAM: " + formatBytes(ESP.getFreePsram()));
+    }
+    area.addLine("");
+    area.addLine("[POWER]");
+    {
+        int batPct = getBattery();
+        bool chg = hal_gauge_is_charging();
+#if defined(BAT_PIN)
+        uint32_t sumMv = 0;
+        for (int i = 0; i < 8; i++) sumMv += analogReadMilliVolts(BAT_PIN);
+        uint32_t batMv = (sumMv / 8) * 2;
+        area.addLine(
+            "Battery: " + String(batPct) + "% (" + String(batMv) + " mV)" + (chg ? " [CHG]" : "")
+        );
+#else
+        area.addLine("Battery: " + String(batPct) + "%" + (chg ? " [CHG]" : ""));
+#endif
     }
     area.addLine("");
     area.addLine("[NETWORK]");

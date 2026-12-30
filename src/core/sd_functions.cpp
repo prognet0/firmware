@@ -477,12 +477,14 @@ size_t getFileSize(FS &fs, String filepath) {
 
 String md5File(FS &fs, const String &filepath) {
     if (!fs.exists(filepath)) return "";
-    String txt = readSmallFile(fs, filepath);
+    File f = fs.open(filepath, FILE_READ);
+    if (!f) return "";
     MD5Builder md5;
     md5.begin();
-    md5.add(txt);
+    md5.addStream(f, f.size());
     md5.calculate();
-    return (md5.toString());
+    f.close();
+    return md5.toString();
 }
 
 String crc32File(FS &fs, const String &filepath) {

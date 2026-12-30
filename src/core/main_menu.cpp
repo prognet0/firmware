@@ -270,7 +270,12 @@ void MainMenu::drawGridCell(int index, bool selected) {
     uint16_t fgColor = selected ? bruceConfig.bgColor : bruceConfig.priColor;
 
     tft.fillRect(x, y, _grid.cellW, _grid.cellH, bruceConfig.bgColor);
-    if (selected) tft.fillRoundRect(x + 1, y + 1, _grid.cellW - 2, _grid.cellH - 2, 3, bgColor);
+    if (selected) {
+        tft.fillRoundRect(x + 1, y + 1, _grid.cellW - 2, _grid.cellH - 2, 4, bgColor);
+        tft.drawRoundRect(x, y, _grid.cellW, _grid.cellH, 4, TFT_WHITE);
+    } else {
+        tft.drawRoundRect(x + 1, y + 1, _grid.cellW - 2, _grid.cellH - 2, 4, bruceConfig.secColor);
+    }
 
     MenuItemInterface *item = static_cast<MenuItemInterface *>(options[index].hoverPointer);
     if (item)
