@@ -305,7 +305,7 @@ function readKeyAction() {
 // ============================================================================
 // Mode 1: Interactive Brute-Force (Linear or Smart DIP + TE-Sweep)
 // ============================================================================
-function runInteractiveBrute(startVal, count, customTitle, forceLinear) {
+function runInteractiveBrute(startVal, count, customTitle, forceLinear, smartOnly, silentDone) {
     var proto = PROTOCOLS[cfg.protoIdx];
     var txReady = false;
     if (proto.enc !== "custom") {
@@ -313,25 +313,25 @@ function runInteractiveBrute(startVal, count, customTitle, forceLinear) {
         if (!txReady) {
             cc1101Ok = false;
             dialog.error("CC1101 txSetup failed!\nCheck pins & power.", true);
-            return;
+            return "ERR";
         }
         cc1101Ok = true;
     }
 
-    var useSmart = cfg.smartDip && !forceLinear && count > 16;
+    var useSmart = smartOnly || (cfg.smartDip && !forceLinear && count > 16);
     var smart = useSmart ? buildSmartPriority(startVal, count, proto.bits) : null;
     var priLen = smart ? smart.list.length : 0;
 
     // Build flat sequence only for smart phase; linear phase maps directly
     var remList = [];
-    if (useSmart) {
+    if (useSmart && !smartOnly) {
         for (var r = 0; r < count; r++) {
             var rv = (startVal + r) >>> 0;
             if (!smart.seen[String(rv)]) remList.push(rv);
         }
-        smart.seen = null; // free hash map immediately
     }
-    var total = useSmart ? (priLen + remList.length) : count;
+    if (smart) smart.seen = null; // free hash map immediately
+    var total = smartOnly ? priLen : (useSmart ? (priLen + remList.length) : count);
 
     function getValAt(i) {
         if (!useSmart) return (startVal + i) >>> 0;
@@ -447,8 +447,10 @@ function runInteractiveBrute(startVal, count, customTitle, forceLinear) {
 
     if (idx >= total) {
         beep(1500, 80);
-        dialog.success("Done! Sent " + total + " codes", true);
+        if (!silentDone) dialog.success("Done! Sent " + total + " codes", true);
+        return "DONE";
     }
+    return "STOP";
 }
 
 // ============================================================================
@@ -610,16 +612,16 @@ function sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, te) {
     subghz.txPulses(pulses);
 }
 
-function runDeBruijn(silentDone) {
+function runDeBruijn(silentDone, customTitle) {
     var proto = PROTOCOLS[cfg.protoIdx];
     if (!proto.debruijn) {
         dialog.warning("De Bruijn is for 9..12-bit protocols\n(CAME, Nice FLO, Linear, Chamberlain).", true);
-        return;
+        return "ERR";
     }
 
     var n = proto.bits;
     var te = cfg.te;
-    drawHudFrame("DeBruijn " + proto.name, cfg.freq.toFixed(2) + "MHz");
+    drawHudFrame(customTitle || ("DeBruijn " + proto.name), cfg.freq.toFixed(2) + "MHz");
     display.setTextSize(1);
     display.setTextColor(C_PRI);
     display.drawString("Generating B(2," + n + ")...", 10, 48);
@@ -744,17 +746,53 @@ function runDeBruijn(silentDone) {
     return narrowed ? "PINPOINT" : "STOP";
 }
 
-function runAutoAll12b() {
+function runSuperAuto() {
+    var profOpts = {};
+    profOpts["433.92 MHz (RU/EU ~45s)"] = "p433";
+    profOpts["433+868 MHz (EU ~1.5m)"]  = "p868";
+    profOpts["ALL 300-868 (Full ~2m)"]  = "pall";
+    profOpts["Cancel"]                  = "";
+
+    var prof = dialog.choice(profOpts);
+    if (!prof) return;
+
+    // Each step: { idx: protocol index, freq: MHz, mode: "db" (100% De Bruijn) | "dip" (Smart DIP 24b) }
+    var plan = [
+        { idx: 0, freq: 433.92, mode: "db"  }, // CAME 12b (4096)
+        { idx: 1, freq: 433.92, mode: "db"  }, // Nice FLO 12b (4096)
+        { idx: 2, freq: 433.92, mode: "db"  }, // Holtek 12b (4096)
+        { idx: 4, freq: 433.92, mode: "dip" }, // Princeton 24b (factory/DIP)
+        { idx: 3, freq: 433.92, mode: "dip" }, // CAME 24b (factory/DIP)
+        { idx: 5, freq: 433.92, mode: "dip" }  // GateTX 24b (factory/DIP)
+    ];
+    if (prof === "p868" || prof === "pall") {
+        plan.push({ idx: 0, freq: 868.35, mode: "db" }); // CAME 12b @ 868.35
+        plan.push({ idx: 1, freq: 868.35, mode: "db" }); // Nice FLO 12b @ 868.35
+    }
+    if (prof === "pall") {
+        plan.push({ idx: 6, freq: 300.00, mode: "db" }); // Linear 10b (1024)
+        plan.push({ idx: 7, freq: 390.00, mode: "db" }); // Chamberlain 9b (512)
+        plan.push({ idx: 7, freq: 315.00, mode: "db" }); // Chamberlain 9b @ 315
+    }
+
     var savedIdx = cfg.protoIdx;
     var savedFreq = cfg.freq;
     var savedTe = cfg.te;
-    var targets = [0, 1, 2]; // CAME 12b, Nice FLO 12b, Holtek 12b
+    var savedStart = cfg.startVal;
+    var savedBits = cfg.rangeBits;
     var completed = 0;
 
-    for (var i = 0; i < targets.length; i++) {
-        applyPreset(targets[i]);
-        cfg.freq = 433.92;
-        var res = runDeBruijn(true);
+    for (var i = 0; i < plan.length; i++) {
+        var st = plan[i];
+        applyPreset(st.idx);
+        cfg.freq = st.freq;
+        var label = (i + 1) + "/" + plan.length + " " + PROTOCOLS[st.idx].subProto + " " + PROTOCOLS[st.idx].bits + "b";
+        var res;
+        if (st.mode === "db") {
+            res = runDeBruijn(true, label);
+        } else {
+            res = runInteractiveBrute(0, 0x1000000, label, false, true, true);
+        }
         if (res === "DONE") {
             completed++;
         } else {
@@ -762,13 +800,15 @@ function runAutoAll12b() {
         }
     }
 
-    if (completed === targets.length) {
-        beep(1500, 90);
-        dialog.success("Auto All 12b done!\nCAME + Nice FLO + Holtek", true);
+    if (completed === plan.length) {
+        beep(1500, 100);
+        dialog.success("Super Auto complete!\n" + completed + "/" + plan.length + " stages sent.", true);
     }
     cfg.protoIdx = savedIdx;
     cfg.freq = savedFreq;
     cfg.te = savedTe;
+    cfg.startVal = savedStart;
+    cfg.rangeBits = savedBits;
 }
 
 // ============================================================================
@@ -869,7 +909,7 @@ while (true) {
     var hwTag = cc1101Ok ? "CC1101:OK" : "CC1101:ERR";
     var modeTag = (cfg.smartDip ? "DIP" : "LIN") + (cfg.teSweep ? "+SWP" : "");
     var menu = {};
-    menu[">> Auto All 12b (433)"]                         = "auto12";
+    menu[">> Super Auto (All Protocols)"]                = "auto12";
     menu[">> Start Brute (" + total + " " + modeTag + ")"] = "brute";
     menu[">> Fast De Bruijn (" + p.bits + "b)"]            = "debruijn";
     menu[">> Capture -> Neighbor"]                         = "capture";
@@ -880,9 +920,9 @@ while (true) {
 
     var choice = dialog.choice(menu);
     if (choice === "") break;
-    else if (choice === "auto12")   runAutoAll12b();
-    else if (choice === "brute")    runInteractiveBrute(cfg.startVal, total, p.name, false);
-    else if (choice === "debruijn") runDeBruijn(false);
+    else if (choice === "auto12")   runSuperAuto();
+    else if (choice === "brute")    runInteractiveBrute(cfg.startVal, total, p.name, false, false, false);
+    else if (choice === "debruijn") runDeBruijn(false, "");
     else if (choice === "capture")  runCaptureAndBrute();
     else if (choice === "proto")    selectProtocolMenu();
     else if (choice === "freq")     selectFreqMenu();
