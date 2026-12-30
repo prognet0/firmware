@@ -20,13 +20,15 @@ var W = display.width();
 var H = display.height();
 
 var PROTOCOLS = [
-    { name: "CAME 12b",       subProto: "CAME",        bits: 12, te: 320,  rep: 4, freq: 433.92, enc: "came",      pilot: -11520, debruijn: true  },
-    { name: "Nice FLO 12b",   subProto: "Nice FLO",    bits: 12, te: 700,  rep: 4, freq: 433.92, enc: "came",      pilot: -25200, debruijn: true  },
-    { name: "Princeton 24b",  subProto: "Princeton",   bits: 24, te: 350,  rep: 4, freq: 433.92, enc: "princeton", pilot: -10850, debruijn: false },
-    { name: "GateTX 24b",     subProto: "GateTX",      bits: 24, te: 350,  rep: 4, freq: 433.92, enc: "gatetx",    pilot: -10850, debruijn: false },
-    { name: "Linear 10b",     subProto: "Linear",      bits: 10, te: 500,  rep: 4, freq: 300.00, enc: "princeton", pilot: -18000, debruijn: true  },
-    { name: "Chamberlain 9b", subProto: "Chamberlain", bits: 9,  te: 1000, rep: 4, freq: 390.00, enc: "princeton", pilot: -39000, debruijn: true  },
-    { name: "Custom (CLI)",   subProto: "Princeton",   bits: 24, te: 174,  rep: 6, freq: 433.92, enc: "custom",    pilot: -10000, debruijn: false }
+    { name: "CAME 12b (gates)",      subProto: "CAME",        bits: 12, te: 320,  rep: 4, freq: 433.92, enc: "came",      pilot: -11520, debruijn: true  },
+    { name: "Nice FLO 12b (gates)",  subProto: "Nice FLO",    bits: 12, te: 700,  rep: 4, freq: 433.92, enc: "nice",      pilot: -25200, debruijn: true  },
+    { name: "Holtek 12b (relay)",    subProto: "Holtek",      bits: 12, te: 430,  rep: 4, freq: 433.92, enc: "nice",      pilot: -15480, debruijn: true  },
+    { name: "CAME 24b (gates)",      subProto: "CAME",        bits: 24, te: 320,  rep: 4, freq: 433.92, enc: "came",      pilot: -11520, debruijn: false },
+    { name: "Princeton 24b (sock)",  subProto: "Princeton",   bits: 24, te: 350,  rep: 4, freq: 433.92, enc: "princeton", pilot: -10850, debruijn: false },
+    { name: "GateTX 24b (gates)",    subProto: "GateTX",      bits: 24, te: 350,  rep: 4, freq: 433.92, enc: "gatetx",    pilot: -10850, debruijn: false },
+    { name: "Linear 10b (US)",       subProto: "Linear",      bits: 10, te: 500,  rep: 4, freq: 300.00, enc: "princeton", pilot: -18000, debruijn: true  },
+    { name: "Chamberlain 9b (US)",   subProto: "Chamberlain", bits: 9,  te: 1000, rep: 4, freq: 390.00, enc: "princeton", pilot: -39000, debruijn: true  },
+    { name: "Custom (CLI)",          subProto: "Princeton",   bits: 24, te: 174,  rep: 6, freq: 433.92, enc: "custom",    pilot: -10000, debruijn: false }
 ];
 
 var FREQUENCIES = [300.00, 310.00, 315.00, 318.00, 390.00, 433.92, 868.35, 915.00];
@@ -99,6 +101,16 @@ function buildPulses(proto, val, te, repeat) {
     var r, i, bit;
     for (r = 0; r < repeat; r++) {
         if (proto.enc === "came") {
+            // Canonical Flipper/Bruce CAME: 0 = 2*Te LOW + 1*Te HIGH, 1 = 1*Te LOW + 2*Te HIGH
+            pulses.push(proto.pilot);
+            pulses.push(te);
+            for (i = bits - 1; i >= 0; i--) {
+                bit = (val >>> i) & 1;
+                if (bit) { pulses.push(-te);     pulses.push(2 * te); }
+                else     { pulses.push(-2 * te); pulses.push(te); }
+            }
+        } else if (proto.enc === "nice") {
+            // Nice FLO / Holtek: 0 = 1*Te LOW + 2*Te HIGH, 1 = 2*Te LOW + 1*Te HIGH
             pulses.push(proto.pilot);
             pulses.push(te);
             for (i = bits - 1; i >= 0; i--) {
@@ -577,7 +589,14 @@ function sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, te) {
         pulses.push(proto.pilot);
         pulses.push(te);
         for (var i = bitIdx; i < endBit; i++) {
-            if (getPackedBit(seq.bytes, i)) { pulses.push(-2 * te); pulses.push(te); }
+            if (getPackedBit(seq.bytes, i)) { pulses.push(-te);     pulses.push(2 * te); }
+            else                            { pulses.push(-2 * te); pulses.push(te); }
+        }
+    } else if (proto.enc === "nice") {
+        pulses.push(proto.pilot);
+        pulses.push(te);
+        for (var k = bitIdx; k < endBit; k++) {
+            if (getPackedBit(seq.bytes, k)) { pulses.push(-2 * te); pulses.push(te); }
             else                            { pulses.push(-te);     pulses.push(2 * te); }
         }
     } else {
@@ -591,7 +610,7 @@ function sendDeBruijnBurst(proto, seq, bitIdx, chunkBits, te) {
     subghz.txPulses(pulses);
 }
 
-function runDeBruijn() {
+function runDeBruijn(silentDone) {
     var proto = PROTOCOLS[cfg.protoIdx];
     if (!proto.debruijn) {
         dialog.warning("De Bruijn is for 9..12-bit protocols\n(CAME, Nice FLO, Linear, Chamberlain).", true);
@@ -719,8 +738,37 @@ function runDeBruijn() {
         }
     } else if (bitIdx >= seq.length - (n - 1)) {
         beep(1500, 80);
-        dialog.success("De Bruijn complete!\nAll " + totalCodes + " codes sent.", true);
+        if (!silentDone) dialog.success("De Bruijn complete!\nAll " + totalCodes + " codes sent.", true);
+        return "DONE";
     }
+    return narrowed ? "PINPOINT" : "STOP";
+}
+
+function runAutoAll12b() {
+    var savedIdx = cfg.protoIdx;
+    var savedFreq = cfg.freq;
+    var savedTe = cfg.te;
+    var targets = [0, 1, 2]; // CAME 12b, Nice FLO 12b, Holtek 12b
+    var completed = 0;
+
+    for (var i = 0; i < targets.length; i++) {
+        applyPreset(targets[i]);
+        cfg.freq = 433.92;
+        var res = runDeBruijn(true);
+        if (res === "DONE") {
+            completed++;
+        } else {
+            break; // User pressed ESC or entered Pinpoint
+        }
+    }
+
+    if (completed === targets.length) {
+        beep(1500, 90);
+        dialog.success("Auto All 12b done!\nCAME + Nice FLO + Holtek", true);
+    }
+    cfg.protoIdx = savedIdx;
+    cfg.freq = savedFreq;
+    cfg.te = savedTe;
 }
 
 // ============================================================================
@@ -730,10 +778,14 @@ function selectProtocolMenu() {
     var opts = {};
     for (var i = 0; i < PROTOCOLS.length; i++) {
         var p = PROTOCOLS[i];
-        opts[((i === cfg.protoIdx) ? "> " : "  ") + p.name + " (" + p.te + "us)"] = String(i);
+        // Use >=2 char values ("p0".."p8") to avoid 1-char stack buffer bug in dialog_js
+        opts[((i === cfg.protoIdx) ? "> " : "  ") + p.name + " (" + p.te + "us)"] = "p" + i;
     }
     var c = dialog.choice(opts);
-    if (c !== "") { applyPreset(parseInt(c, 10)); probeCC1101(); }
+    if (c && c.length >= 2 && c.charAt(0) === "p") {
+        applyPreset(parseInt(c.substring(1), 10));
+        probeCC1101();
+    }
 }
 
 function selectFreqMenu() {
@@ -817,6 +869,7 @@ while (true) {
     var hwTag = cc1101Ok ? "CC1101:OK" : "CC1101:ERR";
     var modeTag = (cfg.smartDip ? "DIP" : "LIN") + (cfg.teSweep ? "+SWP" : "");
     var menu = {};
+    menu[">> Auto All 12b (433)"]                         = "auto12";
     menu[">> Start Brute (" + total + " " + modeTag + ")"] = "brute";
     menu[">> Fast De Bruijn (" + p.bits + "b)"]            = "debruijn";
     menu[">> Capture -> Neighbor"]                         = "capture";
@@ -827,8 +880,9 @@ while (true) {
 
     var choice = dialog.choice(menu);
     if (choice === "") break;
+    else if (choice === "auto12")   runAutoAll12b();
     else if (choice === "brute")    runInteractiveBrute(cfg.startVal, total, p.name, false);
-    else if (choice === "debruijn") runDeBruijn();
+    else if (choice === "debruijn") runDeBruijn(false);
     else if (choice === "capture")  runCaptureAndBrute();
     else if (choice === "proto")    selectProtocolMenu();
     else if (choice === "freq")     selectFreqMenu();
